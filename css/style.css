@@ -1,0 +1,192 @@
+/* Simple dark-gray panel style, loosely after the Factorio blog. */
+
+:root {
+  --bg: #1f1f1f;
+  --panel: #313031;
+  --inset: #242324;
+  --border: #000;
+  --text: #e6e6e6;
+  --muted: #a0a0a0;
+  --heading: #c9b8e8;   /* muted purple (tried: orange #ffe6c0, blue #a8c4e8, purple #c9b8e8, green #a9cbb2, white #ffffff, tan #d9c2a5, dark-blue #a3b8d6, red #e2b6b0) */
+  --link: #a066ff;      /* purple: buttons, tabs, hover borders (tried: orange #ffa200, blue #3d8eff, purple #a066ff, green #2f9e4f, white #ffffff, brown #b5763a, dark blue #1f5fbf, red #c0392b) */
+  --link-text: #a066ff; /* lighter accent for links in text, readable on the dark panels */
+  --on-accent: #1f1f1f; /* text on an accent-colored button (was var(--bg) with lighter accents) */
+  --radius: 4px;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 17px/1.6 "Titillium Web", "Segoe UI", sans-serif;
+}
+
+a { color: var(--link-text); }
+a:hover { color: var(--heading); }
+
+h1, h2, h3 { color: var(--heading); font-weight: 600; line-height: 1.25; }
+h1 { font-size: 1.8em; margin: 0 0 4px; }
+h2 { font-size: 1.35em; margin: 1.6em 0 0.5em; }
+
+hr { border: 0; border-top: 1px solid #000; border-bottom: 1px solid #444; margin: 16px 0; }
+
+/* Layout */
+
+.site {
+  max-width: 920px;
+  margin: 0 auto;
+  padding: 16px;
+}
+
+.panel {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  box-shadow: inset 2px 2px 0 #4a494a, inset -2px -2px 0 #1a1a1a;
+  padding: 20px 24px;
+  margin-bottom: 16px;
+}
+
+/* Header + nav */
+
+header .site-title {
+  font-size: 1.6em;
+  font-weight: 700;
+  color: var(--heading);
+  text-decoration: none;
+}
+
+nav { margin-top: 16px; }
+nav a {
+  display: inline-block;
+  margin: 0 4px 4px 0;
+  padding: 4px 12px;
+  background: var(--inset);
+  border: 1px solid var(--border);
+  color: var(--text);
+  text-decoration: none;
+}
+nav a:hover, nav a.active { color: var(--on-accent); background: var(--link); }
+
+/* Links to a section's sub-pages (e.g. Original Designs, Folds). */
+.subnav { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 4px; }
+.subnav a {
+  flex: 1;
+  min-width: 160px;
+  padding: 10px 14px;
+  background: var(--inset);
+  border: 1px solid var(--border);
+  color: var(--heading);
+  text-align: center;
+  font-weight: 600;
+  text-decoration: none;
+}
+.subnav a:hover { background: var(--link); color: var(--on-accent); }
+
+/* Post list */
+
+.post-list { list-style: none; margin: 0; padding: 0; }
+.post-list li { border-top: 1px solid #444; }
+.post-list li:first-child { border-top: 0; }
+.post-list a {
+  display: flex;
+  gap: 16px;
+  padding: 12px 0;
+  color: var(--text);
+  text-decoration: none;
+}
+.post-list a:hover .post-title { color: var(--link-text); }
+.post-list img { width: 128px; height: 96px; object-fit: cover; flex-shrink: 0; border: 1px solid var(--border); }
+.post-title { color: var(--heading); font-size: 1.2em; font-weight: 600; }
+.meta { color: var(--muted); font-size: 0.9em; }
+
+/* Post grid: thumbnail tiles for project/photo groups. */
+
+.post-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; }
+.post-grid a {
+  display: block;
+  background: var(--inset);
+  border: 1px solid var(--border);
+  color: var(--text);
+  text-decoration: none;
+}
+.post-grid img { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; }
+.post-grid a:hover { border-color: var(--link); }
+
+/* Article media: images, videos, and captions sit in a dark inset box. */
+
+figure {
+  margin: 20px 0;
+  padding: 8px;
+  background: var(--inset);
+  border: 1px solid var(--border);
+  text-align: center;
+}
+figure img, figure video, figure iframe {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 0;
+}
+figure iframe { aspect-ratio: 16 / 9; }
+figcaption { color: var(--muted); font-size: 0.9em; padding-top: 6px; }
+
+/* Several images side by side; wraps to one column on narrow screens. */
+.gallery { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px; }
+
+footer { color: var(--muted); font-size: 0.85em; text-align: center; padding: 8px; }
+
+@media (max-width: 600px) {
+  .panel { padding: 14px; }
+  .post-list img { width: 88px; height: 66px; }
+}
+
+/* Button-styled link (e.g. the back button on sub-pages); matches the nav buttons. */
+.button {
+  display: inline-block;
+  padding: 4px 12px;
+  background: var(--inset);
+  border: 1px solid var(--border);
+  color: var(--text);
+  text-decoration: none;
+}
+.button:hover { background: var(--link); color: var(--on-accent); }
+.button + h1 { margin-top: 12px; }
+
+/* Slightly rounded corners on every box. */
+.panel, nav a, .subnav a, .button, figure, .post-list img, .post-grid a { border-radius: var(--radius); }
+.post-grid a { overflow: hidden; }
+figure img, figure video, figure iframe { border-radius: 2px; }
+
+/* Justified gallery: every photo in a row gets the same height, nothing is cropped.
+   Each <img> needs its aspect ratio (width / height) set, e.g. style="--r: 0.75".
+   Grow and base width are both proportional to --r, so a row scales evenly. */
+.gallery.justified { display: flex; flex-wrap: wrap; gap: 8px; }
+.gallery.justified img {
+  flex: var(--r) 1 calc(var(--r) * 220px);
+  min-width: 0;
+  aspect-ratio: var(--r);
+  object-fit: cover;
+}
+
+/* Article subtitle, directly under the title. */
+.subtitle { margin: 0 0 6px; color: var(--muted); font-size: 1.15em; }
+
+/* Text beside an image: <div class="row"> holds paragraphs and a figure.
+   Figure last = image on the right; add class "left" and put the figure first for the left.
+   Rows stack cleanly, so text never wraps around an image. One column on phones. */
+.row { display: grid; grid-template-columns: 1fr 42%; gap: 24px; align-items: start; margin: 20px 0; }
+.row.left { grid-template-columns: 42% 1fr; }
+.row > figure { margin: 4px 0 0; }
+.row > div > p:first-child { margin-top: 0; }
+.row > div > p:last-child { margin-bottom: 0; }
+.row figure > img + img { margin-top: 8px; }
+.row .gallery:not(.justified) { grid-template-columns: 1fr 1fr; }
+.row .gallery.justified img { flex-basis: calc(var(--r) * 100px); }
+@media (max-width: 600px) {
+  .row, .row.left { grid-template-columns: 1fr; }
+}
+
+/* Background shader canvas, created by js/background.js; sits behind everything. */
+#bg { position: fixed; inset: 0; width: 100%; height: 100%; z-index: -1; display: block; }

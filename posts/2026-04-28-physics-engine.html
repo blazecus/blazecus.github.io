@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Building a Physics Engine</title>
+  <link rel="stylesheet" href="../css/style.css">
+  <script src="../js/background.js" defer></script>
+</head>
+<body>
+<div class="site">
+  <header class="panel">
+    <a class="site-title" href="../index.html">Jack Blazes' Stuff</a>
+    <nav>
+      <a href="../index.html">Home</a>
+      <a href="../origami.html">Origami</a>
+      <a class="active" href="../graphics.html">Graphics</a>
+      <a href="../gamedev.html">Game Dev</a>
+      <a href="../misc.html">Misc</a>
+      <a href="../about.html">About</a>
+      <a href="../assets/resume.pdf">Resume</a>
+    </nav>
+  </header>
+
+  <article class="panel">
+    <a class="button" href="../graphics.html">&larr; Graphics</a>
+    <h1>Building a robust physics engine</h1>
+    <p class="subtitle">Building a robust physics engine based on AVBD</p>
+    <div class="meta">2026-04-28 · Graphics</div>
+    <hr>
+
+    <p>I haven't updated my site in over a year, but I was inspired to after getting a lot of work done on this project. I made a post a long time ago about making an engine in Vulkan - that project has pivoted to something very different. The engine is less focused on rendering now, and mostly on 2D physics. Although the game I develop based on this physics engine will use some interesting methods for the 2D rendering.</p>
+
+    <p>So far, I have built a robust physics engine based on AVBD - or <a href="https://graphics.cs.utah.edu/research/projects/avbd/">Augmented Vertex Block Descent (AVBD)</a>. It's a pretty new algorithm for accurate, parallelized physics. I only implemented a couple steps on GPU, though - most of it is on CPU and parallelized through std::execution::par_unseq or just par. The results look good so far, and I'm ready to start building a game on top of it.</p>
+
+    <figure>
+      <iframe src="https://www.youtube.com/embed/6j-oGZzu6v8" title="YouTube video" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
+      <figcaption>A quick demo of the engine in action</figcaption>
+    </figure>
+  </article>
+
+  <footer>Jack Blazes</footer>
+</div>
+</body>
+</html>

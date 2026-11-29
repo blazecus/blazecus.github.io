@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Designing a Box Pleated Beetle</title>
+  <link rel="stylesheet" href="../css/style.css">
+  <script src="../js/background.js" defer></script>
+</head>
+<body>
+<div class="site">
+  <header class="panel">
+    <a class="site-title" href="../index.html">Jack Blazes' Stuff</a>
+    <nav>
+      <a href="../index.html">Home</a>
+      <a class="active" href="../origami.html">Origami</a>
+      <a href="../graphics.html">Graphics</a>
+      <a href="../gamedev.html">Game Dev</a>
+      <a href="../misc.html">Misc</a>
+      <a href="../about.html">About</a>
+      <a href="../assets/resume.pdf">Resume</a>
+    </nav>
+  </header>
+
+  <article class="panel">
+    <a class="button" href="../origami.html">&larr; Origami</a>
+    <h1>Box Pleating a Beetle</h1>
+    <p class="subtitle">A sort of tutorial or guide for basic origami design</p>
+    <div class="meta">2024-08-28 · Origami</div>
+    <hr>
+
+    <p>I don't plan on making a complete tutorial/guide to origami design - there are already some great resources for this. In particular, I recommend <a href="https://www.youtube.com/@ThePlantPsychologist">Brandon Wong's YouTube Channel</a> - he is a fellow MIT graduate and has tutorials for beginners up to advanced levels of origami design. Robert Lang's book, <em>Origami Design Secrets</em>, which I haven't actually read, is good by all accounts, if you prefer reading. There's also <a href="https://abrashiorigami.com/">Arijan Arashi's website</a>, which has great step by step introductions to many of the important ideas in origami design.</p>
+
+    <p>Instead, the goal here will be to explain the design process for simpler BP models - in particular, a common subject for origami, a beetle species. I recently designed a model representing a white-spotted sawyer beetle, so that's our subject. The goal is to explain this in a way such that people who have never folded an origami model before might understand - which will take some background.</p>
+
+    <p>Before I start on the tutorial, I'll point out that the images I'm using for this article are mostly screenshots of <a href="https://bp-studio.github.io/">Box Pleating Studio</a> and <a href="https://oriedita.github.io/">Oriedita</a>.</p>
+
+    <h2>1. Trees</h2>
+
+    <p>The easiest way to teach origami design is probably through building blocks of knowledge. I'll only use a couple of these blocks for this article, and the first is the concept of trees.</p>
+
+    <div class="row">
+      <div>
+        <p>Trees are a good way to approximate the shape of many objects you may want to create or render in origami. They are points connected to other points at different distances (they're just graphs, if you've taken any CS classes). These points and lines are great to represent bodies with limbs and such, in the form of a stick figure. For example, if you wanted a lizard, you may make a tree like this:</p>
+        <p>Here, I'm designating points for all the extremeties of the lizard and where they attach - you have the tail, connecting to the same point as the two of the back legs, along with all the fingers/claws on each of the legs. Then, there are the distances on the edges between any of the points on the tree.</p>
+      </div>
+      <figure>
+        <img src="../assets/origami/tree_demo.png" alt="">
+        <figcaption>That doesn't look too much like a lizard...</figcaption>
+      </figure>
+    </div>
+
+    <p>That's all well and good, but how does it help turn a square piece of paper into a lizard? Well, before we make it look like a lizard, we first need paper in the right places, and separating paper out for a limb or tail for example, at the correct length, is the fundamental question. The answer is making what's called a <em>flap</em>.</p>
+
+    <p>Functionally, a flap is a section of paper that's separated from the "body", or the rest of the paper. In the context of the lizard, you can image the tail as a large flap. One leg is a large flap, with four flaps attached representing the fingers.</p>
+
+    <p>For each flap, you have to plan out a circle on the paper, with a radius of the length of the flap you need. This can be reduced to a semicircle, or quarter-circle, if you're on the edge or corner. To imagine why this is necessary, think about pinching a point of paper and pulling it up - to get it one inch up, you'll need one inch of paper in every direction from that point to pull it up that amount.</p>
+
+    <p>Trees and flaps aren't universal solutions - not every subject can be represented with a tree, especially if you're more into geometric designs (tesselations, modular origami, or just shapes). And many other details need to be added on with other techniques. Other design techniques will not emphasize the tree. For example, many designs, like those that use the 22.5 scheme, will use a base like a bird base or blintzed frog base, and use other techniques to add on details or adjust relative sizes. Others can use techniques like level shifters to achieve tree-like structures - that's suited well to mammals.</p>
+
+    <p>However, for a starting point, we'll use this tree method, and we need to plan where these flaps are going to go on the paper. This is called <em>packing</em>.</p>
+
+    <h2>2. Rivers and Packing</h2>
+
+    <div class="row left">
+      <figure>
+        <div class="gallery">
+          <img src="https://abrashiorigami.com/wp-content/uploads/2021/01/S3.jpg" alt="">
+          <img src="https://abrashiorigami.com/wp-content/uploads/2021/01/S14.jpg" alt="">
+        </div>
+        <figcaption>These images are from https://abrashiorigami.com/.</figcaption>
+      </figure>
+      <div>
+        <p>The tree we made gives us a good mapping of what flaps we need to make this lizard - but now we need to think about where these flaps will go. This isn't just a matter of finding circles of radius 1 for each claw, though. They need to be in the right place, to create sufficient distance from other parts of the lizard. There's more to this that I don't want to spend too long on, but the short answer is that we use "<em>rivers</em>" to separate flaps - I think of these as "internal" flaps. I will use some figures from <a href="https://abrashiorigami.com/">Arijan Arashi's website</a> to demonstrate what I mean here - that website will give you a much more comprehensive guide to learning origami design.</p>
+      </div>
+    </div>
+
+    <p>The blue circles represent flaps, and you can see where they point to when the paper is folded. The green part of the paper is the "river", putting enough distance between the flaps such that the diagrammed tree is possible. Of course, these diagrams don't show all the creases necessary to collapse those circles and rectangles into a folded "tree" result. To flatten it, you essentially need to fold up the green rectangles like an accordion, and the blue circles for the flaps need to be folded such that the creases point towards the center of the flap. Determining where these creases go and how they connect is a bit beyond the scope of this article, though.</p>
+
+    <p>Determining where to place the flaps and rivers themselves is already a hard problem. There are different techniques for this - many designs from the 2000s will simply use circle-packing, where they figure out manually the best locations for the flaps and draw out the rivers and circles for the crease pattern. For an example, look at <a href="https://web.mit.edu/chosetec/www/origami/lucanus/">one of Brian Chan's beetles</a>.</p>
+
+    <p>Nowadays, due to resources like <a href="https://bp-studio.github.io/">Box Pleating Studio</a>, box pleating is an increasingly popular, powerful, and easy method for packing and folding. The main draw for box pleating is the ease of using a grid - instead of having to fold between carefully chosen reference points and folding angle bisectors everywhere, you can simply use giant squares as flaps and sink on the grid lines to get flaps with the width of one grid square.</p>
+
+    <h2>3. Box Pleating</h2>
+
+    <div class="row">
+      <div>
+        <p>Using BP Studio, I was able to make a packing for the lizard in a couple minutes using a diagonal grid (normal grid would work as well - but I wanted the tail to be on the corner). The blue lines represent borders between rivers and flaps, and the area in the center is essentially leftover paper. There is space in there for more flaps on the head or back, actually, but we'll keep it simple for demonstration purposes. A better use for a lizard subject is probably using that space for scales or something, anyway.</p>
+      </div>
+      <figure>
+        <img src="../assets/origami/lizard_packing.png" alt="">
+        <figcaption>42 diagonal grid packing. Not using the corners isn't ideal - these could be extra flaps for whatever detail you need.</figcaption>
+      </figure>
+    </div>
+
+    <p>Now there is work to be done on folding the lizard base from this packing - which would require me to make a crease pattern and everything. This packing can be used to create a crease pattern. There are a lot of folds needed in between the lines provided in the packing in order to collapse the square paper into the base that looks like our original tree. For any river or flap that needs to be the width of a single grid, we need layers of folds to reduce the paper down, parallel to the length of the flap/river. We'll see what that looks like in the crease pattern I made for the beetle.</p>
+
+    <h2>4. Beetle</h2>
+
+    <div class="row left">
+      <figure>
+        <div class="gallery justified">
+          <img src="../assets/origami/sawyerbeetleref1.jpg" alt="" style="--r: 1.754">
+          <img src="../assets/origami/sawyerbeetleref2.jpg" alt="" style="--r: 1.320">
+        </div>
+        <figcaption>Some references to white spotted sawyer beetles I found online.</figcaption>
+      </figure>
+      <div>
+        <p>In this section, I'm going to go over the design process for this particular beetle - the white-spotted sawyer beetle. The first step is to look at our subject, and determine our tree and any other important features that need consideration.</p>
+      </div>
+    </div>
+
+    <div class="row">
+      <div>
+        <p>This beetle isn't anything special - it has a pretty standard body plan. I was mostly inspired by a couple photos of one that my mom sent me. It's an interesting looking bug, and I really like the long antennae.</p>
+        <p>The primary features here are the long antennae (which are necessarily going to take up a large portion of the paper) and the white spot on the scutellum. The long antennaes are going to be corners, without doubt. For the white spot we just need to make sure we have enough paper for a color change. The method we use for the abdomen can account for that. Otherwise, the plan is to do some pretty standard box pleating to get the correct limb shapes and everything. So here's the tree and subsequent packing I came up with at first:</p>
+      </div>
+      <figure>
+        <div class="gallery">
+          <img src="../assets/origami/sawyer_photo1.jpg" alt="">
+          <img src="../assets/origami/sawyer_photo2.jpg" alt="">
+        </div>
+        <figcaption>I'm not sure this is actually a "white-spotted" sawyer beetle. Maybe it's a pine sawyer beetle.</figcaption>
+      </figure>
+    </div>
+
+    <div class="row left">
+      <figure>
+        <div class="gallery">
+          <img src="../assets/origami/sawyer_tree.PNG" alt="">
+          <img src="../assets/origami/sawyer_packing.PNG" alt="">
+        </div>
+        <figcaption>The final packing is a bit different, but follows the same idea. You can see how it converts into the actual crease pattern.</figcaption>
+      </figure>
+      <div>
+        <p>Now to turn this into a beetle. The crease pattern is going to diverge from the packing a bit in the abdomen area - and the back legs ended up being extended. I'll be using something similar to a "level-shifter" in order to widen out the abdoment - and it pulls paper from either side of the bottom of the paper up to the middle of the beetle. This is important, as you need an edge of the paper in order to create a color change. Some angular folds are necessary for this part in order to offset the widened part of the abdomen. The rest of the crease pattern that you see is what is necessary to "collapse" the paper into a the base - the alternating diagonal lines are diagonal folds across entire flaps, while the straight ones are resting the flap directly out. The result of folding all of these creases will be a flat base - this is algorithmically checked within Oriedita.</p>
+      </div>
+    </div>
+
+    <figure>
+      <img src="../assets/origami/sawyer_crease_pattern.png" alt="">
+      <figcaption>Crease pattern! The wide double legs are a feature I'll avoid next time I make a bug.</figcaption>
+    </figure>
+
+    <p>If you didn't examine the packing too closely, see if you can figure out which parts of the pattern align to which parts of the beetle.</p>
+
+    <p>Now, we can see it converted into the base in real life:</p>
+
+    <figure>
+      <div class="gallery">
+        <img src="../assets/origami/first_sawyer_test.jpg" alt="">
+        <img src="../assets/origami/sawyer_base.jpg" alt="">
+      </div>
+      <figcaption>The first image is the first test I did - the crease pattern was still being developed at that point, so you might notice some differences. It's also bad paper, at least for insects. The second is a test fold of the mostly finalized crease pattern using double tissue.</figcaption>
+    </figure>
+
+    <p>Now that we have a usable base, we can try shaping and see how it goes.</p>
+
+    <figure>
+      <div class="gallery">
+        <img src="../assets/origami/sawyer_test_fold1.jpg" alt="">
+        <img src="../assets/origami/sawyer_test_fold2.jpg" alt="">
+      </div>
+      <figcaption>Test fold + shaping</figcaption>
+    </figure>
+
+    <p>And here's a test of the result, folded. I'll make a post when I make another proper fold of the beetle, with the right colors and everything. Plus some differences in shaping - I'll see if I can shrink the body and head a bit, as the legs should appear longer in comparison. This might just be something to fix in future versions, like the flying version that I'm planning.</p>
+
+    <p>I posted an article for the final version of this beetle <a href="2024-09-05-white-spotted-sawyer-beetle.html">here</a>!</p>
+
+  </article>
+
+  <footer>Jack Blazes</footer>
+</div>
+</body>
+</html>

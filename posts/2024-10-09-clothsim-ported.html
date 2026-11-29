@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cloth Simulator 2 Demo</title>
+  <link rel="stylesheet" href="../css/style.css">
+  <script src="../js/background.js" defer></script>
+</head>
+<body>
+<div class="site">
+  <header class="panel">
+    <a class="site-title" href="../index.html">Jack Blazes' Stuff</a>
+    <nav>
+      <a href="../index.html">Home</a>
+      <a href="../origami.html">Origami</a>
+      <a class="active" href="../graphics.html">Graphics</a>
+      <a href="../gamedev.html">Game Dev</a>
+      <a href="../misc.html">Misc</a>
+      <a href="../about.html">About</a>
+      <a href="../assets/resume.pdf">Resume</a>
+    </nav>
+  </header>
+
+  <article class="panel">
+    <a class="button" href="../graphics.html">&larr; Graphics</a>
+    <h1>Compute Shader Cloth Simulator - C++ and WebGPU</h1>
+    <p class="subtitle">A repeat of my earlier compute shader implementation of a cloth simulation on WebGPU, now built with C++ and available as an interactive demo on this site</p>
+    <div class="meta">2024-10-09 · Graphics</div>
+    <hr>
+
+    <p><a href="../demos/cloth_demo/App.html"> Click here to interact with the demo! </a></p>
+
+    <p>This demo uses compute shaders, so it will only work if you have WebGPU enabled, which you can do in Chrome <a href="https://developer.chrome.com/docs/web-platform/webgpu/troubleshooting-tips#:~:text=WebGPU%20is%20disabled%20when%20the,webgpu%20flag%20and%20restart%20Chrome.">like this</a>. Big thanks to Élie Michel for his work on <a href="https://eliemichel.github.io/LearnWebGPU/index.html">this tutorial series</a>, it was super helpful, and for help on his related discord. If you want to see how this program works, you can look in <a href="https://github.com/blazecus/WebGPU_Cloth">my repository</a>. There is code from Elie's tutorial in my repo (particularly the code in Application.cpp and ResourceManager.cpp).</p>
+
+    <p>I might make a more comprehensive write-up eventually, but there is a very quick explanation of how this type of cloth simulator works on my previous <a href="2024-09-11-clothsim.html">Rust implementation</a> of the same simulation.</p>
+
+    <figure>
+      <div class="gallery justified">
+        <img src="../assets/graphics/new_cloth.PNG" alt="" style="--r: 1.018">
+        <img src="../assets/graphics/new_cloth2.PNG" alt="" style="--r: 1.047">
+        <img src="../assets/graphics/new_cloth3.PNG" alt="" style="--r: 1.011">
+        <img src="../assets/graphics/webgpucloth.png" alt="" style="--r: 0.873">
+      </div>
+      <figcaption>Now it has lighting!! I'll only include one screenshot, since it's better to experience the demo yourself at the link.</figcaption>
+    </figure>
+  </article>
+
+  <footer>Jack Blazes</footer>
+</div>
+</body>
+</html>
