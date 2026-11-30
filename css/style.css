@@ -135,8 +135,6 @@ figcaption { color: var(--muted); font-size: 0.9em; padding-top: 6px; }
 /* Several images side by side; wraps to one column on narrow screens. */
 .gallery { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px; }
 
-footer { color: var(--muted); font-size: 0.85em; text-align: center; padding: 8px; }
-
 @media (max-width: 600px) {
   .panel { padding: 14px; }
   .post-list img { width: 88px; height: 66px; }
