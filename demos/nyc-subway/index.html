@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>NYC subway map (dev)</title>
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #131118; }
+    canvas { display: block; width: 100vw; height: 100vh; }
+    #status { position: fixed; left: 10px; bottom: 8px; color: #9a96a6; font: 12px/1.4 ui-monospace, monospace; }
+  </style>
+</head>
+<body>
+  <canvas id="map"></canvas>
+  <div id="status">loading…</div>
+  <script src="/js/nyc-subway.js"></script>
+  <script src="/js/nyc-bus.js"></script>
+  <script src="/js/subway-map.js"></script>
+  <script src="/js/map-trains.js"></script>
+  <script src="/js/map-buses.js"></script>
+  <script src="/js/map-flights.js"></script>
+  <script src="/js/map-renderer.js"></script>
+  <script src="/js/map-time.js"></script>
+  <script>
+    const status = document.getElementById("status");
+    const busUrl = new URLSearchParams(location.search).get("bus") ?? undefined;
+    SubwayMap.start(document.getElementById("map"), { onStatus: (text) => (status.textContent = text), busUrl })
+      .then((map) => { window.map = map; SubwayMap.addTimeControls(map); })
+      .catch((err) => { status.textContent = String(err); console.error(err); });
+  </script>
+</body>
+</html>

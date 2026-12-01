@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
+  <!-- Airliner seen from above, nose up (north). The map turns it to each plane's heading and
+       tints it, so only the shape matters: any opaque colour works. -->
+  <path fill="#fff" d="M16 1C17.1 1 17.6 2.2 17.6 3.5V11L30 18.5V20.5L17.6 16.5V24.5L22 27.5V29L16.9 27.8L16 30.5L15.1 27.8L10 29V27.5L14.4 24.5V16.5L2 20.5V18.5L14.4 11V3.5C14.4 2.2 14.9 1 16 1Z"/>
+  <!-- Engines under the wings -->
+  <path fill="#fff" d="M20.3 12.4H22.3V16.6H20.3ZM9.7 12.4H11.7V16.6H9.7Z"/>
+</svg>

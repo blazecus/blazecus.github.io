@@ -27,10 +27,15 @@ try {
       if ($path.StartsWith($root) -and (Test-Path $path -PathType Leaf)) {
         $ext = [IO.Path]::GetExtension($path).ToLower()
         $res.ContentType = if ($types[$ext]) { $types[$ext] } else { 'application/octet-stream' }
-        $fs = [IO.File]::OpenRead($path)
-        $res.ContentLength64 = $fs.Length
-        $fs.CopyTo($res.OutputStream)
-        $fs.Close()
+        # Read-only and shared, and always closed (even if the browser hangs up mid-file),
+        # so the file is never left locked for other programs writing to it
+        $fs = [IO.File]::Open($path, 'Open', 'Read', 'ReadWrite, Delete')
+        try {
+          $res.ContentLength64 = $fs.Length
+          $fs.CopyTo($res.OutputStream)
+        } finally {
+          $fs.Close()
+        }
       } else {
         $res.StatusCode = 404
       }

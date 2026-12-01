@@ -1,17 +1,22 @@
-/* Simple dark-gray panel style, loosely after the Factorio blog. */
+/* (SIL Open Font License, assets/fonts/OFL.txt) */
+@font-face { font-family: "Titillium Web"; font-style: normal; font-weight: 400; font-display: swap; src: url("../assets/fonts/titillium-web-400.woff2") format("woff2"); }
+@font-face { font-family: "Titillium Web"; font-style: italic; font-weight: 400; font-display: swap; src: url("../assets/fonts/titillium-web-400-italic.woff2") format("woff2"); }
+@font-face { font-family: "Titillium Web"; font-style: normal; font-weight: 600; font-display: swap; src: url("../assets/fonts/titillium-web-600.woff2") format("woff2"); }
+@font-face { font-family: "Titillium Web"; font-style: normal; font-weight: 700; font-display: swap; src: url("../assets/fonts/titillium-web-700.woff2") format("woff2"); }
 
 :root {
   --bg: #1f1f1f;
   --panel: #313031;
+  --box: #3a393a;
   --inset: #242324;
   --border: #000;
   --text: #e6e6e6;
   --muted: #a0a0a0;
-  --heading: #c9b8e8;   /* muted purple (tried: orange #ffe6c0, blue #a8c4e8, purple #c9b8e8, green #a9cbb2, white #ffffff, tan #d9c2a5, dark-blue #a3b8d6, red #e2b6b0) */
-  --link: #a066ff;      /* purple: buttons, tabs, hover borders (tried: orange #ffa200, blue #3d8eff, purple #a066ff, green #2f9e4f, white #ffffff, brown #b5763a, dark blue #1f5fbf, red #c0392b) */
-  --link-text: #a066ff; /* lighter accent for links in text, readable on the dark panels */
-  --on-accent: #1f1f1f; /* text on an accent-colored button (was var(--bg) with lighter accents) */
-  --radius: 4px;
+  --heading: #c9b8e8;   
+  --link: #a066ff;     
+  --link-text: #a066ff; 
+  --on-accent: #1f1f1f; 
+  --radius: 6px;
 }
 
 * { box-sizing: border-box; }
@@ -57,6 +62,14 @@ header .site-title {
   text-decoration: none;
 }
 
+/* GitHub / LinkedIn icons */
+header .social { float: right; display: flex; align-items: center; gap: 12px; margin-top: 4px; }
+header .social a { display: block; color: var(--muted); line-height: 0; }
+header .social a:hover { color: var(--link); }
+header .social svg { width: 26px; height: 26px; fill: currentColor; }
+header .social a.button { line-height: normal; color: var(--text); }
+header .social a.button:hover { color: var(--on-accent); }
+
 nav { margin-top: 16px; }
 nav a {
   display: inline-block;
@@ -83,16 +96,20 @@ nav a:hover, nav a.active { color: var(--on-accent); background: var(--link); }
   text-decoration: none;
 }
 .subnav a:hover { background: var(--link); color: var(--on-accent); }
+.subnav + h2 { margin-top: 18px; }
 
 /* Post list */
 
-.post-list { list-style: none; margin: 0; padding: 0; }
-.post-list li { border-top: 1px solid #444; }
-.post-list li:first-child { border-top: 0; }
+.post-list { list-style: none; margin: 20px 0 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.post-list li {
+  background: var(--box);
+  border: 1px solid var(--border);
+  box-shadow: inset 2px 2px 0 #1a1a1a, inset -2px -2px 0 #4f4e4f;
+}
 .post-list a {
   display: flex;
   gap: 16px;
-  padding: 12px 0;
+  padding: 12px 14px;
   color: var(--text);
   text-decoration: none;
 }
@@ -106,12 +123,14 @@ nav a:hover, nav a.active { color: var(--on-accent); background: var(--link); }
 .post-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; }
 .post-grid a {
   display: block;
-  background: var(--inset);
+  padding: 10px;
+  background: var(--box);
   border: 1px solid var(--border);
+  box-shadow: inset 2px 2px 0 #1a1a1a, inset -2px -2px 0 #4f4e4f;
   color: var(--text);
   text-decoration: none;
 }
-.post-grid img { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; }
+.post-grid img { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; border: 1px solid var(--border); }
 .post-grid a:hover { border-color: var(--link); }
 
 /* Article media: images, videos, and captions sit in a dark inset box. */
@@ -137,6 +156,7 @@ figcaption { color: var(--muted); font-size: 0.9em; padding-top: 6px; }
 
 @media (max-width: 600px) {
   .panel { padding: 14px; }
+  header .social { float: none; margin-top: 8px; }
   .post-list img { width: 88px; height: 66px; }
 }
 
@@ -152,14 +172,11 @@ figcaption { color: var(--muted); font-size: 0.9em; padding-top: 6px; }
 .button:hover { background: var(--link); color: var(--on-accent); }
 .button + h1 { margin-top: 12px; }
 
-/* Slightly rounded corners on every box. */
-.panel, nav a, .subnav a, .button, figure, .post-list img, .post-grid a { border-radius: var(--radius); }
+.panel, nav a, .subnav a, .button, figure, .post-list li, .post-list img, .post-grid a, .post-grid img { border-radius: var(--radius); }
 .post-grid a { overflow: hidden; }
 figure img, figure video, figure iframe { border-radius: 2px; }
 
-/* Justified gallery: every photo in a row gets the same height, nothing is cropped.
-   Each <img> needs its aspect ratio (width / height) set, e.g. style="--r: 0.75".
-   Grow and base width are both proportional to --r, so a row scales evenly. */
+/* Justified gallery, every photo in a row gets the same height */
 .gallery.justified { display: flex; flex-wrap: wrap; gap: 8px; }
 .gallery.justified img {
   flex: var(--r) 1 calc(var(--r) * 220px);
@@ -168,12 +185,9 @@ figure img, figure video, figure iframe { border-radius: 2px; }
   object-fit: cover;
 }
 
-/* Article subtitle, directly under the title. */
 .subtitle { margin: 0 0 6px; color: var(--muted); font-size: 1.15em; }
 
-/* Text beside an image: <div class="row"> holds paragraphs and a figure.
-   Figure last = image on the right; add class "left" and put the figure first for the left.
-   Rows stack cleanly, so text never wraps around an image. One column on phones. */
+/* Text beside an image */
 .row { display: grid; grid-template-columns: 1fr 42%; gap: 24px; align-items: start; margin: 20px 0; }
 .row.left { grid-template-columns: 42% 1fr; }
 .row > figure { margin: 4px 0 0; }
@@ -186,5 +200,7 @@ figure img, figure video, figure iframe { border-radius: 2px; }
   .row, .row.left { grid-template-columns: 1fr; }
 }
 
-/* Background shader canvas, created by js/background.js; sits behind everything. */
+/* Background canvas */
 #bg { position: fixed; inset: 0; width: 100%; height: 100%; z-index: -1; display: block; }
+.map-credit { position: fixed; right: 8px; bottom: 6px; z-index: 1; font-size: 11px; line-height: 1.4; color: #77737f; }
+.map-credit a { color: inherit; }
