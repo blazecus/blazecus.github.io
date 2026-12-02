@@ -23,6 +23,7 @@ try {
       $rel = [Uri]::UnescapeDataString($ctx.Request.Url.AbsolutePath).TrimStart('/')
       if ($rel -eq '' -or $rel.EndsWith('/')) { $rel += 'index.html' }
       $path = [IO.Path]::GetFullPath((Join-Path $root $rel))
+      if (-not (Test-Path $path -PathType Leaf) -and (Test-Path "$path.html" -PathType Leaf)) { $path = "$path.html" }
 
       if ($path.StartsWith($root) -and (Test-Path $path -PathType Leaf)) {
         $ext = [IO.Path]::GetExtension($path).ToLower()

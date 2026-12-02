@@ -96,7 +96,7 @@ const BACKGROUND_DIM_AMOUNT = 0.65;
         if (!a || (a.target && a.target !== "_self") || a.hasAttribute("download"))
             return;
         const url = new URL(a.href, location.href);
-        if (url.origin !== location.origin || !/(\.html|\/)$/.test(url.pathname))
+        if (url.origin !== location.origin || !/(\.html|\/|\/[^./]+)$/.test(url.pathname))
             return;
         if (url.pathname + url.search === shownPage)
             return;
