@@ -2,6 +2,11 @@ const BACKGROUND_CENTER: [number, number] = [40.714, -73.874];
 const BACKGROUND_SPAN_KM = 11;
 const BACKGROUND_DIM_COLOR: [number, number, number, number] = [20, 20, 22, 255];
 const BACKGROUND_DIM_AMOUNT = 0.65;
+const BACKGROUND_STARS_DIM_AMOUNT = 0.55;
+const BACKGROUND_STORAGE_KEY = "siteBackground";
+const BACKGROUND_MAP_SCRIPTS = ["nyc-subway.js", "nyc-bus.js", "subway-map.js", "map-trains.js", "map-buses.js", "map-flights.js", "map-renderer.js", "map-time.js"];
+const BACKGROUND_STAR_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5l1.9 4 4.4.5-3.3 3 .9 4.3L8 11.1l-3.9 2.2.9-4.3-3.3-3 4.4-.5z"/></svg>';
+const BACKGROUND_ICON ='<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="1.5"/><path d="M1.5 11l4-4 3 3 2-2 4 4"/><circle cx="10.5" cy="6" r="1"/></svg>';
 
 (() => {
   const here = (document.currentScript as HTMLScriptElement | null)?.src ?? new URL("js/map-background.js", location.href).href;
@@ -14,32 +19,212 @@ const BACKGROUND_DIM_AMOUNT = 0.65;
       document.head.append(s);
     });
 
-  async function start(): Promise<void> {
+  type Kind = "transit" | "stars";
+  const loaded = new Map<string, Promise<void>>();
+  const loadOnce = (name: string) => {
+    let p = loaded.get(name);
+    if (!p) {
+      p = load(name);
+      p.catch(() => loaded.delete(name));
+      loaded.set(name, p);
+    }
+    return p;
+  };
+  const loseContext = (canvas: HTMLCanvasElement) => canvas.getContext("webgl2")?.getExtension("WEBGL_lose_context")?.loseContext();
+
+  const BACKGROUNDS: { kind: Kind; name: string; dim: number }[] = [
+    { kind: "transit", name: "New York Public Transit", dim: BACKGROUND_DIM_AMOUNT },
+    { kind: "stars", name: "Star Trails", dim: BACKGROUND_STARS_DIM_AMOUNT },
+  ];
+  const dimKey = `${BACKGROUND_STORAGE_KEY}Dim`;
+
+  let kind: Kind = "transit";
+  const dims = Object.fromEntries(BACKGROUNDS.map((b) => [b.kind, b.dim])) as Record<Kind, number>;
+  try {
+    if (localStorage.getItem(BACKGROUND_STORAGE_KEY) === "stars") kind = "stars";
+    const saved = JSON.parse(localStorage.getItem(dimKey) ?? "null");
+    for (const b of BACKGROUNDS) if (saved && Number.isFinite(saved[b.kind])) dims[b.kind] = Math.min(Math.max(saved[b.kind], 0), 1);
+  } catch {
+  }
+  const save = () => {
+    try {
+      localStorage.setItem(BACKGROUND_STORAGE_KEY, kind);
+      localStorage.setItem(dimKey, JSON.stringify(dims));
+    } catch {
+    }
+  };
+  let running: { stop(): void; setDim(amount: number): void } | null = null;
+  let extras: HTMLElement[] = [];
+  let showing = 0;
+
+  const controls = document.createElement("div");
+  controls.className = "bg-controls";
+  const panel = document.createElement("div");
+  panel.className = "bg-panel";
+  const toggle = document.createElement("button");
+  toggle.type = "button";
+  toggle.className = "bg-toggle";
+  toggle.setAttribute("aria-controls", "bg-panel-body");
+  toggle.setAttribute("aria-expanded", "false");
+  toggle.innerHTML = BACKGROUND_ICON;
+  const toggleText = document.createElement("span");
+  toggleText.id = "bg-panel-title";
+  toggleText.textContent = "Background";
+  toggle.append(toggleText);
+
+  const body = document.createElement("div");
+  body.className = "bg-panel-body";
+  body.id = "bg-panel-body";
+  body.hidden = true;
+  body.setAttribute("role", "group");
+  body.setAttribute("aria-labelledby", toggleText.id);
+  const select = document.createElement("select");
+  select.setAttribute("aria-labelledby", toggleText.id);
+  for (const b of BACKGROUNDS) select.add(new Option(b.name, b.kind));
+  const dimRow = document.createElement("label");
+  dimRow.className = "bg-panel-row";
+  const dimLabel = document.createElement("span");
+  dimLabel.textContent = "Dim";
+  const dimSlider = document.createElement("input");
+  dimSlider.type = "range";
+  dimSlider.min = "0";
+  dimSlider.max = "1";
+  dimSlider.step = "0.01";
+  const dimOutput = document.createElement("output");
+  dimRow.append(dimLabel, dimSlider, dimOutput);
+  body.append(select, dimRow);
+  panel.append(toggle, body);
+  document.body.append(panel, controls);
+
+  const updatePanel = () => {
+    select.value = kind;
+    dimSlider.value = String(dims[kind]);
+    dimOutput.textContent = `${Math.round(dims[kind] * 100)}%`;
+  };
+  function dropdown(box: HTMLElement, button: HTMLButtonElement, content: HTMLElement): (open: boolean) => void {
+    const setOpen = (open: boolean) => {
+      content.hidden = !open;
+      button.setAttribute("aria-expanded", String(open));
+      box.classList.toggle("open", open);
+    };
+    const isOpen = () => box.classList.contains("open");
+    const detach = () => {
+      document.removeEventListener("pointerdown", onPointer, true);
+      document.removeEventListener("keydown", onKey);
+    };
+    const onPointer = (e: PointerEvent) => {
+      if (!box.isConnected) return detach();
+      if (isOpen() && !box.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (!box.isConnected) return detach();
+      if (e.key === "Escape" && isOpen()) {
+        setOpen(false);
+        button.focus();
+      }
+    };
+    button.addEventListener("click", () => setOpen(!isOpen()));
+    document.addEventListener("pointerdown", onPointer, true);
+    document.addEventListener("keydown", onKey);
+    return setOpen;
+  }
+
+  dropdown(panel, toggle, body);
+  select.addEventListener("change", () => {
+    kind = select.value as Kind;
+    save();
+    show(kind);
+  });
+  dimSlider.addEventListener("input", () => {
+    dims[kind] = Number(dimSlider.value);
+    save();
+    updatePanel();
+    running?.setDim(dims[kind]);
+  });
+
+  async function show(next: Kind): Promise<void> {
+    const id = ++showing;
+    running?.stop();
+    running = null;
+    document.getElementById("bg")?.remove();
+    extras.forEach((e) => e.remove());
+    extras = [];
+    kind = next;
+    updatePanel();
+
     const canvas = document.createElement("canvas");
     canvas.id = "bg";
     canvas.setAttribute("aria-hidden", "true");
     document.body.prepend(canvas);
+    const credit = document.createElement("div");
+    credit.className = "map-credit";
     try {
-      for (const name of ["nyc-subway.js", "nyc-bus.js", "subway-map.js", "map-trains.js", "map-buses.js", "map-flights.js", "map-renderer.js", "map-time.js"]) await load(name);
-      const map = await SubwayMap.start(canvas, {
-        interactive: false, 
-        center: BACKGROUND_CENTER,
-        spanKm: BACKGROUND_SPAN_KM,
-        dim: { color: BACKGROUND_DIM_COLOR, amount: BACKGROUND_DIM_AMOUNT },
-        redrawMs: matchMedia("(prefers-reduced-motion: reduce)").matches ? 30_000 : 0,
-      });
-      SubwayMap.addTimeControls(map);
-      const credit = document.createElement("div");
-      credit.className = "map-credit";
-      credit.innerHTML = 'Map: MTA, <a href="https://www.openstreetmap.org/copyright">&copy; OpenStreetMap contributors</a>, flights <a href="https://adsb.lol">adsb.lol</a> (ODbL)';
+      if (next === "stars") {
+        await loadOnce("star-trails.js");
+        const starBox = document.createElement("div");
+        starBox.className = "bg-stars";
+        const starToggle = document.createElement("button");
+        starToggle.type = "button";
+        starToggle.className = "bg-toggle";
+        starToggle.setAttribute("aria-controls", "bg-stars-body");
+        starToggle.setAttribute("aria-expanded", "false");
+        starToggle.innerHTML = BACKGROUND_STAR_ICON;
+        const starText = document.createElement("span");
+        starText.id = "bg-stars-title";
+        starText.textContent = "Star trails";
+        starToggle.append(starText);
+        const starBody = document.createElement("div");
+        starBody.className = "bg-stars-body st-controls";
+        starBody.id = "bg-stars-body";
+        starBody.hidden = true;
+        starBody.setAttribute("role", "group");
+        starBody.setAttribute("aria-labelledby", starText.id);
+        starBox.append(starToggle, starBody);
+        const setStarsOpen = dropdown(starBox, starToggle, starBody);
+        const stars = await StarTrails.start(canvas, {
+          interactive: false,
+          panel: starBody,
+          onHide: () => setStarsOpen(false),
+          dim: { color: BACKGROUND_DIM_COLOR, amount: dims.stars },
+        });
+        if (id !== showing) return stars.stop();
+        controls.append(starBox);
+        extras.push(starBox);
+        running = {
+          stop: () => stars.stop(),
+          setDim: (amount) => stars.setDim({ color: BACKGROUND_DIM_COLOR, amount }),
+        };
+        credit.innerHTML = 'Stars: <a href="https://github.com/astronexus/HYG-Database">HYG database</a> (CC BY-SA 4.0)';
+      } else {
+        for (const name of BACKGROUND_MAP_SCRIPTS) await loadOnce(name);
+        const map = await SubwayMap.start(canvas, {
+          interactive: false,
+          center: BACKGROUND_CENTER,
+          spanKm: BACKGROUND_SPAN_KM,
+          dim: { color: BACKGROUND_DIM_COLOR, amount: dims.transit },
+          redrawMs: matchMedia("(prefers-reduced-motion: reduce)").matches ? 30_000 : 0,
+        });
+        const stop = () => {
+          map.stop();
+          loseContext(canvas);
+        };
+        if (id !== showing) return stop();
+        running = {
+          stop,
+          setDim: (amount) => (map.renderer.dim = { color: BACKGROUND_DIM_COLOR, amount }),
+        };
+        extras.push(SubwayMap.addTimeControls(map, controls));
+        credit.innerHTML = 'Map: MTA, <a href="https://www.openstreetmap.org/copyright">&copy; OpenStreetMap contributors</a>, flights <a href="https://adsb.lol">adsb.lol</a> (ODbL)';
+      }
       document.body.append(credit);
+      extras.push(credit);
     } catch (err) {
-      console.warn("Map background unavailable:", err);
-      canvas.remove();
+      console.warn("Background unavailable:", err);
+      if (id === showing) canvas.remove();
     }
   }
 
-  start();
+  show(kind);
 
   const stylesheets = (doc: Document, base: string) =>
     [...doc.querySelectorAll('link[rel="stylesheet"]')].map((l) => new URL(l.getAttribute("href") ?? "", base).href).join(" ");

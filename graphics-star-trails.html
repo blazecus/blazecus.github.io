@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Star Trails - Jack Blazes' Stuff</title>
+  <link rel="stylesheet" href="css/style.css">
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #000; }
+    canvas { display: block; width: 100vw; height: 100vh; touch-action: none; cursor: grab; }
+    canvas:active { cursor: grabbing; }
+    .back { position: fixed; top: 12px; left: 12px; z-index: 1; }
+    .credit { position: fixed; left: 8px; bottom: 6px; z-index: 1; font: 11px "Titillium Web", sans-serif; color: #77737f; }
+    .credit a { color: inherit; }
+    .st-panel, #show-controls {
+      position: fixed; top: 8px; right: 8px; z-index: 2;
+      background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius);
+      box-shadow: inset 2px 2px 0 #4a494a, inset -2px -2px 0 #1a1a1a;
+      font: 14px/1.3 "Titillium Web", "Segoe UI", sans-serif; color: var(--text);
+    }
+    .st-panel { width: 330px; max-height: calc(100vh - 16px); overflow-y: auto; padding: 6px 10px 8px; }
+    .panel-hidden .st-panel, #show-controls { display: none; }
+    .panel-hidden #show-controls { display: block; }
+    #show-controls { padding: 4px 10px; font: inherit; color: inherit; cursor: pointer; }
+    #show-controls:hover { background: var(--link); color: var(--on-accent); }
+    .no-webgl::after { content: "This page needs WebGL2."; position: fixed; inset: 0; display: grid; place-items: center; color: var(--muted); font: 18px "Titillium Web", sans-serif; }
+    @media (max-width: 600px) { .st-panel { top: 52px; width: calc(100vw - 16px); max-height: 55vh; } }
+  </style>
+</head>
+<body>
+  <canvas id="sky"></canvas>
+  <a class="button back" href="graphics">&larr; Graphics</a>
+  <div class="st-panel st-controls" id="controls"></div>
+  <button type="button" id="show-controls">Controls</button>
+  <div class="credit">Stars: <a href="https://github.com/astronexus/HYG-Database">HYG database</a> (CC BY-SA 4.0)</div>
+  <script src="js/star-trails.js"></script>
+  <script>
+    StarTrails.start(document.getElementById("sky"), { panel: document.getElementById("controls") })
+      .catch((err) => {
+        console.error(err);
+        document.body.classList.add("no-webgl");
+      });
+  </script>
+</body>
+</html>
