@@ -48,7 +48,9 @@ const BACKGROUND_DIM_AMOUNT = 0.65;
   function swappable(doc: Document, url: string): Element | null {
     const site = doc.querySelector(".site");
     if (!site || !document.querySelector(".site")) return null;
-    const scripts = [...doc.querySelectorAll("script")];
+    const scripts = [...doc.querySelectorAll("script")].filter(
+      (s) => !/^(https:\/\/static\.cloudflareinsights\.com\/|\/cdn-cgi\/)/.test(s.getAttribute("src") ?? ""),
+    );
     if (scripts.length !== 1 || !(scripts[0].getAttribute("src") ?? "").endsWith("map-background.js")) return null;
     if (doc.querySelector("head style, base") || stylesheets(doc, url) !== ownStylesheets) return null;
     return site;
@@ -90,7 +92,13 @@ const BACKGROUND_DIM_AMOUNT = 0.65;
     if (!a || (a.target && a.target !== "_self") || a.hasAttribute("download")) return;
     const url = new URL(a.href, location.href);
     if (url.origin !== location.origin || !/(\.html|\/|\/[^./]+)$/.test(url.pathname)) return; 
-    if (url.pathname + url.search === shownPage) return; 
+    if (url.pathname + url.search === shownPage) {
+      if (!url.hash) {
+        e.preventDefault();
+        window.scrollTo(0, 0);
+      }
+      return;
+    }
     e.preventDefault();
     go(url, true);
   });
