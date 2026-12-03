@@ -1,7 +1,11 @@
 "use strict";
 var RadianceCascades;
 (function (RadianceCascades) {
-    const LIGHT_SCALE = 0.5;
+    const LIGHT_SCALE = 1;
+    const PROBE_SPACING_0 = 2;
+    const RAYS_0 = 4;
+    const INTERVAL_0 = 2;
+    const EXPOSURE = 4;
     const FULLSCREEN_VS = `#version 300 es
 out vec2 vUv;
 void main() {
@@ -11,14 +15,59 @@ void main() {
 }`;
     const SCENE_FS = `#version 300 es
 precision highp float;
-in vec2 vUv;
-uniform vec2 uSize;
-uniform vec2 uMouse;
-uniform float uTime;
+uniform sampler2D uPaint;
 out vec4 outColor;
 void main() {
-  vec2 p = vUv * uSize;
-  outColor = distance(p, uMouse) < 6.0 ? vec4(1.0, 0.8, 0.5, 1.0) : vec4(0.0);
+  outColor = texelFetch(uPaint, ivec2(gl_FragCoord.xy), 0);
+}`;
+    const PAINT_FS = `#version 300 es
+precision highp float;
+uniform vec2 uFrom;
+uniform vec2 uTo;
+uniform float uRadius;
+uniform vec4 uColor;
+out vec4 outColor;
+void main() {
+  vec2 p = gl_FragCoord.xy;
+  vec2 ab = uTo - uFrom;
+  float t = clamp(dot(p - uFrom, ab) / max(dot(ab, ab), 1e-6), 0.0, 1.0);
+  if (distance(p, uFrom + ab * t) > uRadius) discard;
+  outColor = uColor;
+}`;
+    const COPY_FS = `#version 300 es
+precision highp float;
+in vec2 vUv;
+uniform sampler2D uTex;
+out vec4 outColor;
+void main() {
+  outColor = texture(uTex, vUv);
+}`;
+    const COMPOSITE_FS = `#version 300 es
+precision highp float;
+in vec2 vUv;
+uniform sampler2D uCascade0;
+uniform sampler2D uScene;
+uniform vec2 uSize;
+uniform vec2 uProbes0;
+uniform float uExposure;
+out vec4 outColor;
+
+const float PROBE_SPACING_0 = ${PROBE_SPACING_0.toFixed(4)};
+const int RAYS_SIDE_0 = ${Math.round(Math.sqrt(RAYS_0))};
+
+void main() {
+  vec2 texSize = vec2(textureSize(uCascade0, 0));
+  vec2 g = clamp(vUv * uSize / PROBE_SPACING_0 - 0.5, vec2(0.0), uProbes0 - 1.0);
+  vec3 light = vec3(0.0);
+  for (int d = 0; d < RAYS_SIDE_0 * RAYS_SIDE_0; d++) {
+    vec2 block = vec2(d % RAYS_SIDE_0, d / RAYS_SIDE_0);
+    light += texture(uCascade0, (block * uProbes0 + g + 0.5) / texSize).rgb;
+  }
+  light /= float(RAYS_SIDE_0 * RAYS_SIDE_0);
+  vec4 s = texture(uScene, vUv);
+  vec3 c = s.a > 0.0 ? s.rgb : light;
+  c = 1.0 - exp(-c * uExposure);
+  outColor = vec4(pow(c, vec3(1.0 / 2.2)), 1.0);
 }`;
     const DISPLAY_FS = `#version 300 es
 precision highp float;
@@ -28,7 +77,147 @@ out vec4 outColor;
 void main() {
   outColor = vec4(texture(uTex, vUv).rgb, 1.0);
 }`;
-    function start(canvas) {
+    const JFA_SEED_FS = `#version 300 es
+precision highp float;
+uniform sampler2D uScene;
+out vec4 outColor;
+void main() {
+  bool solid = texelFetch(uScene, ivec2(gl_FragCoord.xy), 0).a > 0.0;
+  outColor = vec4(solid ? vec2(0.0) : vec2(1e4), 0.0, 1.0);
+}`;
+    const JFA_STEP_FS = `#version 300 es
+precision highp float;
+uniform sampler2D uPrev;
+uniform float uStep;
+out vec4 outColor;
+void main() {
+  ivec2 here = ivec2(gl_FragCoord.xy);
+  ivec2 size = textureSize(uPrev, 0);
+  int jump = int(uStep);
+  vec2 best = vec2(1e4);
+  float bestDist = 1e20;
+  for (int y = -1; y <= 1; y++) {
+    for (int x = -1; x <= 1; x++) {
+      ivec2 q = here + ivec2(x, y) * jump;
+      if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, size))) continue;
+      vec2 offset = texelFetch(uPrev, q, 0).rg;
+      if (offset.x > 9e3) continue;
+      vec2 toSeed = vec2(q - here) + offset;
+      float d = dot(toSeed, toSeed);
+      if (d < bestDist) {
+        bestDist = d;
+        best = toSeed;
+      }
+    }
+  }
+  outColor = vec4(best, 0.0, 1.0);
+}`;
+    const CASCADE_FS = `#version 300 es
+precision highp float;
+uniform sampler2D uScene;
+uniform sampler2D uDist;
+uniform sampler2D uUpper;
+uniform vec2 uSize;
+uniform vec2 uProbes0;
+uniform float uCascade;
+uniform float uCascadeCount;
+out vec4 outColor;
+
+const float TAU = 6.28318531;
+const float PROBE_SPACING_0 = ${PROBE_SPACING_0.toFixed(4)};
+const float INTERVAL_0 = ${INTERVAL_0.toFixed(4)};
+const int RAYS_SIDE_0 = ${Math.round(Math.sqrt(RAYS_0))};
+
+vec4 march(vec2 origin, vec2 dir, float tStart, float tEnd) {
+  float t = tStart;
+  for (int i = 0; i < 32; i++) {
+    if (t >= tEnd) break;
+    vec2 p = origin + dir * t;
+    if (any(lessThan(p, vec2(0.0))) || any(greaterThanEqual(p, uSize))) break;
+    float d = texelFetch(uDist, ivec2(p), 0).r;
+    if (d < 0.5) return vec4(texelFetch(uScene, ivec2(p), 0).rgb, 0.0);
+    t += max(d, 0.5);
+  }
+  return vec4(0.0, 0.0, 0.0, 1.0);
+}
+
+vec4 marchSegment(vec2 a, vec2 b) {
+  vec2 delta = b - a;
+  float len = length(delta);
+  if (len < 1e-4) return vec4(0.0, 0.0, 0.0, 1.0);
+  return march(a, delta / len, 0.0, len);
+}
+
+vec4 upperProbe(ivec2 q, int dirIndex, int up) {
+  int raysSideUp = RAYS_SIDE_0 << up;
+  ivec2 probesUp = ivec2(uProbes0) >> up;
+  vec4 sum = vec4(0.0);
+  for (int c = 0; c < 4; c++) {
+    int child = dirIndex * 4 + c;
+    ivec2 block = ivec2(child % raysSideUp, child / raysSideUp);
+    sum += texelFetch(uUpper, block * probesUp + q, 0);
+  }
+  return sum * 0.25;
+}
+
+void main() {
+  int cascade = int(uCascade + 0.5);
+  ivec2 probes = ivec2(uProbes0) >> cascade;
+  int raysSide = RAYS_SIDE_0 << cascade;
+  int rays = raysSide * raysSide;
+
+  ivec2 texel = ivec2(gl_FragCoord.xy);
+  ivec2 block = texel / probes;
+  ivec2 probe = texel % probes;
+  int dirIndex = block.y * raysSide + block.x;
+
+  float spacing = PROBE_SPACING_0 * exp2(float(cascade));
+  vec2 pos = (vec2(probe) + 0.5) * spacing;
+  float angle = TAU * (float(dirIndex) + 0.5) / float(rays);
+  vec2 dir = vec2(cos(angle), sin(angle));
+
+  float scale = exp2(2.0 * float(cascade));
+  float start = INTERVAL_0 * (scale - 1.0) / 3.0;
+  float end = start + INTERVAL_0 * scale;
+
+  if (cascade >= int(uCascadeCount + 0.5) - 1) {
+    outColor = march(pos, dir, start, end);
+    return;
+  }
+
+  int up = cascade + 1;
+  float spacingUp = spacing * 2.0;
+  ivec2 probesUp = probes >> 1;
+  vec2 g = clamp(pos / spacingUp - 0.5, vec2(0.0), vec2(probesUp - 1));
+  vec2 base = floor(g);
+  vec2 f = g - base;
+  vec2 a = pos + dir * start;
+
+  vec4 total = vec4(0.0);
+  for (int k = 0; k < 4; k++) {
+    ivec2 corner = ivec2(k & 1, k >> 1);
+    vec2 weights = mix(1.0 - f, f, vec2(corner));
+    float w = weights.x * weights.y;
+    if (w <= 0.0) continue;
+    ivec2 q = min(ivec2(base) + corner, probesUp - 1);
+    vec2 b = (vec2(q) + 0.5) * spacingUp + dir * end;
+    vec4 near = marchSegment(a, b);
+    vec4 far = upperProbe(q, dirIndex, up);
+    total += w * vec4(near.rgb + near.a * far.rgb, near.a * far.a);
+  }
+  outColor = total;
+}`;
+    const DIST_FS = `#version 300 es
+precision highp float;
+uniform sampler2D uJfa;
+out vec4 outColor;
+void main() {
+  vec2 offset = texelFetch(uJfa, ivec2(gl_FragCoord.xy), 0).rg;
+  outColor = vec4(offset.x > 9e3 ? 1e4 : length(offset), 0.0, 0.0, 1.0);
+}`;
+    const BRUSH_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 4l-8.5 8.5"/><path d="M11 13c-2.2 0-4 1.6-4 4 0 1.4-1 2.4-3 3 4.5 1 9-.4 9-4.3 0-1.1-.8-2.1-2-2.7z"/></svg>`;
+    const ERASER_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4l6 6-9 9H6l-3-3z"/><path d="M8.5 9.5l6 6"/><path d="M11 19h9"/></svg>`;
+    function start(canvas, options = {}) {
         const ctx = canvas.getContext("webgl2", { antialias: false, alpha: false, depth: false });
         if (!ctx)
             throw new Error("WebGL2 not available");
@@ -68,6 +257,15 @@ void main() {
         }
         let owned = [];
         function createTarget(w, h, format, filter = "linear") {
+            const t = makeTarget(w, h, format, filter);
+            owned.push(t);
+            return t;
+        }
+        function deleteTarget(t) {
+            gl.deleteTexture(t.tex);
+            gl.deleteFramebuffer(t.fbo);
+        }
+        function makeTarget(w, h, format, filter) {
             const [internal, fmt, type] = FORMATS[format];
             const f = filter === "linear" ? gl.LINEAR : gl.NEAREST;
             const tex = gl.createTexture();
@@ -83,9 +281,7 @@ void main() {
             if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE)
                 throw new Error(`${format} framebuffer incomplete`);
             gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-            const t = { tex, fbo, w, h };
-            owned.push(t);
-            return t;
+            return { tex, fbo, w, h };
         }
         function createPingPong(w, h, format, filter = "linear") {
             const pp = {
@@ -96,10 +292,8 @@ void main() {
             return pp;
         }
         function freeTargets() {
-            for (const t of owned) {
-                gl.deleteTexture(t.tex);
-                gl.deleteFramebuffer(t.fbo);
-            }
+            for (const t of owned)
+                deleteTarget(t);
             owned = [];
         }
         const vao = gl.createVertexArray();
@@ -130,11 +324,44 @@ void main() {
             gl.drawArrays(gl.TRIANGLES, 0, 3);
         }
         const sceneProg = program(SCENE_FS);
+        const paintProg = program(PAINT_FS);
+        const copyProg = program(COPY_FS);
         const displayProg = program(DISPLAY_FS);
+        const compositeProg = program(COMPOSITE_FS);
+        const jfaSeedProg = program(JFA_SEED_FS);
+        const jfaStepProg = program(JFA_STEP_FS);
+        const distProg = program(DIST_FS);
+        const cascadeProg = program(CASCADE_FS);
+        let paint = null;
         let scene;
+        let jfa;
+        let dist;
+        let cascades;
+        let cascadeCount = 0;
+        let probes0 = [0, 0];
         function allocate(w, h) {
             freeTargets();
-            scene = createTarget(w, h, "rgba8", "nearest");
+            const old = paint;
+            paint = makeTarget(w, h, "rgba16f", "nearest");
+            if (old) {
+                pass(copyProg, paint, { uTex: old });
+                deleteTarget(old);
+            }
+            else {
+                stroke([0.3, 0.6], [0.3, 0.6], 14, lightColor());
+                stroke([0.5, 0.3], [0.5, 0.75], 4, [0, 0, 0, 1]);
+            }
+            scene = createTarget(w, h, "rgba16f", "nearest");
+            jfa = createPingPong(w, h, "rg16f", "nearest");
+            dist = createTarget(w, h, "r16f", "nearest");
+            cascadeCount = Math.max(1, Math.ceil(Math.log(3 * Math.hypot(w, h) / INTERVAL_0 + 1) / Math.log(4)));
+            const align = 2 ** (cascadeCount - 1);
+            probes0 = [
+                Math.ceil(w / PROBE_SPACING_0 / align) * align,
+                Math.ceil(h / PROBE_SPACING_0 / align) * align,
+            ];
+            const raysSide0 = Math.sqrt(RAYS_0);
+            cascades = createPingPong(probes0[0] * raysSide0, probes0[1] * raysSide0, "rgba16f", "linear");
         }
         function resize() {
             const dpr = Math.min(devicePixelRatio || 1, 2);
@@ -146,35 +373,186 @@ void main() {
             canvas.height = h;
             allocate(Math.max(1, Math.round(w * LIGHT_SCALE)), Math.max(1, Math.round(h * LIGHT_SCALE)));
         }
-        const mouse = [0.5, 0.5];
-        let mouseDown = false;
-        const onMove = (e) => {
+        const brush = { mode: "paint", color: "#ffd9a0", brightness: 2, size: 24 };
+        function lightColor() {
+            const hex = parseInt(brush.color.slice(1), 16);
+            const lin = (c) => Math.pow(c / 255, 2.2) * brush.brightness;
+            return [lin(hex >> 16), lin((hex >> 8) & 255), lin(hex & 255), 1];
+        }
+        function brushColor() {
+            if (brush.mode === "erase")
+                return [0, 0, 0, 0];
+            return lightColor();
+        }
+        function stroke(from, to, radius, color) {
+            if (!paint)
+                return;
+            const scale = paint.w / Math.max(1, canvas.clientWidth);
+            pass(paintProg, paint, {
+                uFrom: [from[0] * paint.w, from[1] * paint.h],
+                uTo: [to[0] * paint.w, to[1] * paint.h],
+                uRadius: radius * scale,
+                uColor: color,
+            });
+        }
+        const pending = [];
+        let last = null;
+        let pointerId = -1;
+        function toUv(e) {
             const r = canvas.getBoundingClientRect();
-            mouse[0] = (e.clientX - r.left) / r.width;
-            mouse[1] = 1 - (e.clientY - r.top) / r.height;
+            return [(e.clientX - r.left) / r.width, 1 - (e.clientY - r.top) / r.height];
+        }
+        function queue(from, to) {
+            pending.push({ from, to, radius: brush.size / 2, color: brushColor() });
+        }
+        const onDown = (e) => {
+            if (e.button !== 0 || last)
+                return;
+            pointerId = e.pointerId;
+            canvas.setPointerCapture(pointerId);
+            last = toUv(e);
+            queue(last, last);
         };
-        const onDown = (e) => { onMove(e); mouseDown = true; };
-        const onUp = () => { mouseDown = false; };
-        canvas.addEventListener("pointermove", onMove);
+        const onMove = (e) => {
+            if (!last || e.pointerId !== pointerId)
+                return;
+            const p = toUv(e);
+            queue(last, p);
+            last = p;
+        };
+        const onUp = (e) => {
+            if (e.pointerId !== pointerId)
+                return;
+            last = null;
+            pointerId = -1;
+        };
         canvas.addEventListener("pointerdown", onDown);
-        window.addEventListener("pointerup", onUp);
-        const t0 = performance.now();
+        canvas.addEventListener("pointermove", onMove);
+        canvas.addEventListener("pointerup", onUp);
+        canvas.addEventListener("pointercancel", onUp);
+        function buildPanel(panel) {
+            const tools = document.createElement("div");
+            tools.className = "rc-tools";
+            const bar = document.createElement("div");
+            bar.className = "st-bar";
+            const modeButtons = new Map();
+            const button = (parent, label, title, onClick, icon) => {
+                const b = document.createElement("button");
+                b.type = "button";
+                if (icon) {
+                    b.innerHTML = icon;
+                    b.setAttribute("aria-label", label);
+                }
+                else {
+                    b.textContent = label;
+                }
+                b.title = title;
+                b.addEventListener("click", onClick);
+                parent.append(b);
+                return b;
+            };
+            const setMode = (mode) => {
+                brush.mode = mode;
+                for (const [m, b] of modeButtons)
+                    b.setAttribute("aria-pressed", String(m === mode));
+            };
+            modeButtons.set("paint", button(tools, "Brush", "Paint (black paints walls)", () => setMode("paint"), BRUSH_ICON));
+            modeButtons.set("erase", button(tools, "Eraser", "Erase", () => setMode("erase"), ERASER_ICON));
+            button(bar, "Clear", "Clear everything", () => {
+                if (!paint)
+                    return;
+                gl.bindFramebuffer(gl.FRAMEBUFFER, paint.fbo);
+                gl.clearColor(0, 0, 0, 0);
+                gl.clear(gl.COLOR_BUFFER_BIT);
+            });
+            setMode(brush.mode);
+            panel.append(bar, tools);
+            const row = (label, input) => {
+                const r = document.createElement("label");
+                r.className = "st-row";
+                const name = document.createElement("span");
+                name.textContent = label;
+                r.append(name, input);
+                panel.append(r);
+            };
+            const color = document.createElement("input");
+            color.type = "color";
+            color.value = brush.color;
+            color.addEventListener("input", () => {
+                brush.color = color.value;
+                setMode("paint");
+            });
+            row("Color", color);
+            const number = (label, min, max, step, value, onInput) => {
+                const input = document.createElement("input");
+                input.type = "number";
+                input.min = String(min);
+                input.max = String(max);
+                input.step = String(step);
+                input.value = String(value);
+                input.addEventListener("input", () => {
+                    const v = parseFloat(input.value);
+                    if (Number.isFinite(v))
+                        onInput(Math.min(max, Math.max(min, v)));
+                });
+                input.addEventListener("change", () => {
+                    const v = parseFloat(input.value);
+                    input.value = String(Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : value);
+                    onInput(+input.value);
+                });
+                row(label, input);
+            };
+            number("Brightness", 0.1, 100, 0.1, brush.brightness, (v) => (brush.brightness = v));
+            number("Size (px)", 1, 500, 1, brush.size, (v) => (brush.size = v));
+        }
+        if (options.panel)
+            buildPanel(options.panel);
+        function buildDistanceField() {
+            pass(jfaSeedProg, jfa.write, { uScene: scene });
+            jfa.swap();
+            for (let jump = 2 ** Math.ceil(Math.log2(Math.max(scene.w, scene.h))) / 2; jump >= 1; jump /= 2) {
+                pass(jfaStepProg, jfa.write, { uPrev: jfa.read, uStep: jump });
+                jfa.swap();
+            }
+            pass(distProg, dist, { uJfa: jfa.read });
+        }
+        function buildCascades() {
+            for (let i = cascadeCount - 1; i >= 0; i--) {
+                pass(cascadeProg, cascades.write, {
+                    uScene: scene,
+                    uDist: dist,
+                    uUpper: cascades.read,
+                    uSize: [scene.w, scene.h],
+                    uProbes0: probes0,
+                    uCascade: i,
+                    uCascadeCount: cascadeCount,
+                });
+                cascades.swap();
+            }
+        }
         let raf = 0;
-        function frame(now) {
+        function frame() {
             resize();
-            const time = (now - t0) / 1000;
             const size = [scene.w, scene.h];
-            pass(sceneProg, scene, { uSize: size, uMouse: [mouse[0] * size[0], mouse[1] * size[1]], uTime: time, uMouseDown: mouseDown ? 1 : 0 });
-            pass(displayProg, null, { uTex: scene });
+            for (const s of pending.splice(0))
+                stroke(s.from, s.to, s.radius, s.color);
+            pass(sceneProg, scene, { uPaint: paint });
+            buildDistanceField();
+            buildCascades();
+            pass(compositeProg, null, { uCascade0: cascades.read, uScene: scene, uSize: size, uProbes0: probes0, uExposure: EXPOSURE });
             raf = requestAnimationFrame(frame);
         }
         raf = requestAnimationFrame(frame);
         return () => {
             cancelAnimationFrame(raf);
-            canvas.removeEventListener("pointermove", onMove);
             canvas.removeEventListener("pointerdown", onDown);
-            window.removeEventListener("pointerup", onUp);
+            canvas.removeEventListener("pointermove", onMove);
+            canvas.removeEventListener("pointerup", onUp);
+            canvas.removeEventListener("pointercancel", onUp);
             freeTargets();
+            if (paint)
+                deleteTarget(paint);
+            paint = null;
             gl.getExtension("WEBGL_lose_context")?.loseContext();
         };
     }
