@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Radiance Cascades - Jack Blazes' Stuff</title>
+  <link rel="stylesheet" href="css/style.css">
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #000; }
+    canvas { display: block; width: 100vw; height: 100vh; touch-action: none; }
+    .back { position: fixed; top: 12px; left: 12px; z-index: 1; }
+    .no-webgl::after { content: "This page needs WebGL2."; position: fixed; inset: 0; display: grid; place-items: center; color: var(--muted); font: 18px "Titillium Web", sans-serif; }
+  </style>
+</head>
+<body>
+  <canvas id="canvas"></canvas>
+  <a class="button back" href="graphics">&larr; Graphics</a>
+  <script src="js/radiance-cascades.js"></script>
+  <script>
+    try {
+      RadianceCascades.start(document.getElementById("canvas"));
+    } catch (err) {
+      console.error(err);
+      document.body.classList.add("no-webgl");
+    }
+  </script>
+</body>
+</html>
