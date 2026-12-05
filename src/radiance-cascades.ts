@@ -4,7 +4,6 @@ namespace RadianceCascades {
   const PROBE_SPACING_0 = 1;
   const RAYS_0 = 4;
   const INTERVAL_0 = 1;
-  const EXPOSURE = 1;
 
   const FULLSCREEN_VS = `#version 300 es
 out vec2 vUv;
@@ -57,6 +56,10 @@ uniform float uSpacing0;
 uniform float uRaysSide0;
 out vec4 outColor;
 
+vec3 toSrgb(vec3 c) {
+  return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
+}
+
 void main() {
   int raysSide0 = int(uRaysSide0 + 0.5);
   vec2 texSize = vec2(textureSize(uCascade0, 0));
@@ -68,28 +71,7 @@ void main() {
   }
   light /= float(raysSide0 * raysSide0);
   vec4 s = texture(uScene, vUv);
-  outColor = vec4(s.a > 0.0 ? s.rgb : light, 1.0);
-}`;
-
-  const TONEMAP_FS = `#version 300 es
-precision highp float;
-in vec2 vUv;
-uniform sampler2D uHdr;
-uniform float uExposure;
-uniform float uTonemap;
-out vec4 outColor;
-
-vec3 aces(vec3 x) {
-  return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
-}
-
-vec3 toSrgb(vec3 c) {
-  return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
-}
-
-void main() {
-  vec3 c = texture(uHdr, vUv).rgb * uExposure;
-  c = uTonemap > 0.5 ? aces(c) : clamp(c, 0.0, 1.0);
+  vec3 c = clamp(s.a > 0.0 ? s.rgb : light, 0.0, 1.0);
   outColor = vec4(toSrgb(c), 1.0);
 }`;
 
@@ -370,7 +352,6 @@ void main() {
     const sceneProg = program(SCENE_FS);
     const paintProg = program(PAINT_FS);
     const copyProg = program(COPY_FS);
-    const tonemapProg = program(TONEMAP_FS);
     const compositeProg = program(COMPOSITE_FS);
     const jfaSeedProg = program(JFA_SEED_FS);
     const jfaStepProg = program(JFA_STEP_FS);
@@ -382,10 +363,9 @@ void main() {
     let jfa!: PingPong;
     let dist!: Target;
     let cascades!: PingPong;
-    let hdr!: Target;
     let cascadeCount = 0;
     let probes0: [number, number] = [0, 0];
-    const settings = { spacing: PROBE_SPACING_0, rays: RAYS_0, interval: INTERVAL_0, exposure: EXPOSURE, tonemap: false };
+    const settings = { spacing: PROBE_SPACING_0, rays: RAYS_0, interval: INTERVAL_0 };
 
     function reallocate() {
       if (scene) allocate(scene.w, scene.h);
@@ -414,7 +394,6 @@ void main() {
       ];
       const raysSide0 = Math.sqrt(settings.rays);
       cascades = createPingPong(probes0[0] * raysSide0, probes0[1] * raysSide0, "rgba16f", "linear");
-      hdr = createTarget(canvas.width, canvas.height, "rgba16f", "nearest");
     }
 
     function resize() {
@@ -580,15 +559,7 @@ void main() {
         if (v === settings.interval) return;
         settings.interval = v;
         reallocate();
-      });
-      number("Exposure", 0.1, 50, 0.1, settings.exposure, (v) => (settings.exposure = v));
-
-      const tonemap = document.createElement("input");
-      tonemap.type = "checkbox";
-      tonemap.checked = settings.tonemap;
-      tonemap.addEventListener("change", () => (settings.tonemap = tonemap.checked));
-      row("Tonemap", tonemap);
-    }
+      });    }
 
     if (options.panel) buildPanel(options.panel);
 
@@ -630,7 +601,7 @@ void main() {
       pass(sceneProg, scene, { uPaint: paint! });
       buildDistanceField();
       buildCascades();
-      pass(compositeProg, hdr, {
+      pass(compositeProg, null, {
         uCascade0: cascades.read,
         uScene: scene,
         uSize: size,
@@ -638,7 +609,6 @@ void main() {
         uSpacing0: settings.spacing,
         uRaysSide0: Math.sqrt(settings.rays),
       });
-      pass(tonemapProg, null, { uHdr: hdr, uExposure: settings.exposure, uTonemap: settings.tonemap ? 1 : 0 });
 
       raf = requestAnimationFrame(frame);
     }
