@@ -363,7 +363,7 @@ void main() {
         let hdr;
         let cascadeCount = 0;
         let probes0 = [0, 0];
-        const settings = { spacing: PROBE_SPACING_0, rays: RAYS_0, interval: INTERVAL_0, exposure: EXPOSURE, tonemap: true };
+        const settings = { spacing: PROBE_SPACING_0, rays: RAYS_0, interval: INTERVAL_0, exposure: EXPOSURE, tonemap: false };
         function reallocate() {
             if (scene)
                 allocate(scene.w, scene.h);
