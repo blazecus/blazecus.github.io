@@ -1,9 +1,10 @@
 namespace RadianceCascades {
   const LIGHT_SCALE = 1;
-  const PROBE_SPACING_0 = 2;
+  const MAX_LIGHT_WIDTH = 1000;
+  const PROBE_SPACING_0 = 1;
   const RAYS_0 = 4;
-  const INTERVAL_0 = 2;
-  const EXPOSURE = 4;
+  const INTERVAL_0 = 1;
+  const EXPOSURE = 1;
 
   const FULLSCREEN_VS = `#version 300 es
 out vec2 vUv;
@@ -52,34 +53,44 @@ uniform sampler2D uCascade0;
 uniform sampler2D uScene;
 uniform vec2 uSize;
 uniform vec2 uProbes0;
-uniform float uExposure;
+uniform float uSpacing0;
+uniform float uRaysSide0;
 out vec4 outColor;
 
-const float PROBE_SPACING_0 = ${PROBE_SPACING_0.toFixed(4)};
-const int RAYS_SIDE_0 = ${Math.round(Math.sqrt(RAYS_0))};
-
 void main() {
+  int raysSide0 = int(uRaysSide0 + 0.5);
   vec2 texSize = vec2(textureSize(uCascade0, 0));
-  vec2 g = clamp(vUv * uSize / PROBE_SPACING_0 - 0.5, vec2(0.0), uProbes0 - 1.0);
+  vec2 g = clamp(vUv * uSize / uSpacing0 - 0.5, vec2(0.0), uProbes0 - 1.0);
   vec3 light = vec3(0.0);
-  for (int d = 0; d < RAYS_SIDE_0 * RAYS_SIDE_0; d++) {
-    vec2 block = vec2(d % RAYS_SIDE_0, d / RAYS_SIDE_0);
+  for (int d = 0; d < raysSide0 * raysSide0; d++) {
+    vec2 block = vec2(d % raysSide0, d / raysSide0);
     light += texture(uCascade0, (block * uProbes0 + g + 0.5) / texSize).rgb;
   }
-  light /= float(RAYS_SIDE_0 * RAYS_SIDE_0);
+  light /= float(raysSide0 * raysSide0);
   vec4 s = texture(uScene, vUv);
-  vec3 c = s.a > 0.0 ? s.rgb : light;
-  c = 1.0 - exp(-c * uExposure);
-  outColor = vec4(pow(c, vec3(1.0 / 2.2)), 1.0);
+  outColor = vec4(s.a > 0.0 ? s.rgb : light, 1.0);
 }`;
 
-  const DISPLAY_FS = `#version 300 es
+  const TONEMAP_FS = `#version 300 es
 precision highp float;
 in vec2 vUv;
-uniform sampler2D uTex;
+uniform sampler2D uHdr;
+uniform float uExposure;
+uniform float uTonemap;
 out vec4 outColor;
+
+vec3 aces(vec3 x) {
+  return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
+}
+
+vec3 toSrgb(vec3 c) {
+  return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
+}
+
 void main() {
-  outColor = vec4(texture(uTex, vUv).rgb, 1.0);
+  vec3 c = texture(uHdr, vUv).rgb * uExposure;
+  c = uTonemap > 0.5 ? aces(c) : clamp(c, 0.0, 1.0);
+  outColor = vec4(toSrgb(c), 1.0);
 }`;
 
   const JFA_SEED_FS = `#version 300 es
@@ -128,24 +139,36 @@ uniform vec2 uSize;
 uniform vec2 uProbes0;
 uniform float uCascade;
 uniform float uCascadeCount;
+uniform float uSpacing0;
+uniform float uInterval0;
+uniform float uRaysSide0;
 out vec4 outColor;
 
 const float TAU = 6.28318531;
-const float PROBE_SPACING_0 = ${PROBE_SPACING_0.toFixed(4)};
-const float INTERVAL_0 = ${INTERVAL_0.toFixed(4)};
-const int RAYS_SIDE_0 = ${Math.round(Math.sqrt(RAYS_0))};
+
+int raysSide0() {
+  return int(uRaysSide0 + 0.5);
+}
 
 vec4 march(vec2 origin, vec2 dir, float tStart, float tEnd) {
+  vec2 safeDir = mix(dir, vec2(1e-6), lessThan(abs(dir), vec2(1e-6)));
+  vec2 t0 = -origin / safeDir;
+  vec2 t1 = (uSize - origin) / safeDir;
+  vec2 tNear = min(t0, t1);
+  vec2 tFar = max(t0, t1);
+  tStart = max(tStart, max(tNear.x, tNear.y));
+  tEnd = min(tEnd, min(tFar.x, tFar.y));
+  if (tStart >= tEnd) return vec4(0.0, 0.0, 0.0, 1.0);
   float t = tStart;
-  for (int i = 0; i < 32; i++) {
-    if (t >= tEnd) break;
-    vec2 p = origin + dir * t;
-    if (any(lessThan(p, vec2(0.0))) || any(greaterThanEqual(p, uSize))) break;
-    float d = texelFetch(uDist, ivec2(p), 0).r;
-    if (d < 0.5) return vec4(texelFetch(uScene, ivec2(p), 0).rgb, 0.0);
-    t += max(d, 0.5);
+  int steps = 2 * int(ceil(tEnd - tStart)) + 2;
+  for (int i = 0; i < steps; i++) {
+    if (t >= tEnd) return vec4(0.0, 0.0, 0.0, 1.0);
+    ivec2 p = clamp(ivec2(origin + dir * t), ivec2(0), ivec2(uSize) - 1);
+    float d = texelFetch(uDist, p, 0).r;
+    if (d < 0.5) return vec4(texelFetch(uScene, p, 0).rgb, 0.0);
+    t += max(d - 1.0, 0.5);
   }
-  return vec4(0.0, 0.0, 0.0, 1.0);
+  return vec4(0.0);
 }
 
 vec4 marchSegment(vec2 a, vec2 b) {
@@ -156,7 +179,7 @@ vec4 marchSegment(vec2 a, vec2 b) {
 }
 
 vec4 upperProbe(ivec2 q, int dirIndex, int up) {
-  int raysSideUp = RAYS_SIDE_0 << up;
+  int raysSideUp = raysSide0() << up;
   ivec2 probesUp = ivec2(uProbes0) >> up;
   vec4 sum = vec4(0.0);
   for (int c = 0; c < 4; c++) {
@@ -170,7 +193,7 @@ vec4 upperProbe(ivec2 q, int dirIndex, int up) {
 void main() {
   int cascade = int(uCascade + 0.5);
   ivec2 probes = ivec2(uProbes0) >> cascade;
-  int raysSide = RAYS_SIDE_0 << cascade;
+  int raysSide = raysSide0() << cascade;
   int rays = raysSide * raysSide;
 
   ivec2 texel = ivec2(gl_FragCoord.xy);
@@ -178,14 +201,14 @@ void main() {
   ivec2 probe = texel % probes;
   int dirIndex = block.y * raysSide + block.x;
 
-  float spacing = PROBE_SPACING_0 * exp2(float(cascade));
+  float spacing = uSpacing0 * exp2(float(cascade));
   vec2 pos = (vec2(probe) + 0.5) * spacing;
   float angle = TAU * (float(dirIndex) + 0.5) / float(rays);
   vec2 dir = vec2(cos(angle), sin(angle));
 
   float scale = exp2(2.0 * float(cascade));
-  float start = INTERVAL_0 * (scale - 1.0) / 3.0;
-  float end = start + INTERVAL_0 * scale;
+  float start = uInterval0 * (scale - 1.0) / 3.0;
+  float end = start + uInterval0 * scale;
 
   if (cascade >= int(uCascadeCount + 0.5) - 1) {
     outColor = march(pos, dir, start, end);
@@ -347,7 +370,7 @@ void main() {
     const sceneProg = program(SCENE_FS);
     const paintProg = program(PAINT_FS);
     const copyProg = program(COPY_FS);
-    const displayProg = program(DISPLAY_FS);
+    const tonemapProg = program(TONEMAP_FS);
     const compositeProg = program(COMPOSITE_FS);
     const jfaSeedProg = program(JFA_SEED_FS);
     const jfaStepProg = program(JFA_STEP_FS);
@@ -359,8 +382,14 @@ void main() {
     let jfa!: PingPong;
     let dist!: Target;
     let cascades!: PingPong;
+    let hdr!: Target;
     let cascadeCount = 0;
     let probes0: [number, number] = [0, 0];
+    const settings = { spacing: PROBE_SPACING_0, rays: RAYS_0, interval: INTERVAL_0, exposure: EXPOSURE, tonemap: true };
+
+    function reallocate() {
+      if (scene) allocate(scene.w, scene.h);
+    }
 
     function allocate(w: number, h: number) {
       freeTargets();
@@ -377,14 +406,15 @@ void main() {
       jfa = createPingPong(w, h, "rg16f", "nearest");
       dist = createTarget(w, h, "r16f", "nearest");
 
-      cascadeCount = Math.max(1, Math.ceil(Math.log(3 * Math.hypot(w, h) / INTERVAL_0 + 1) / Math.log(4)));
+      cascadeCount = Math.max(1, Math.ceil(Math.log(3 * Math.hypot(w, h) / settings.interval + 1) / Math.log(4)));
       const align = 2 ** (cascadeCount - 1);
       probes0 = [
-        Math.ceil(w / PROBE_SPACING_0 / align) * align,
-        Math.ceil(h / PROBE_SPACING_0 / align) * align,
+        Math.ceil(w / settings.spacing / align) * align,
+        Math.ceil(h / settings.spacing / align) * align,
       ];
-      const raysSide0 = Math.sqrt(RAYS_0);
+      const raysSide0 = Math.sqrt(settings.rays);
       cascades = createPingPong(probes0[0] * raysSide0, probes0[1] * raysSide0, "rgba16f", "linear");
+      hdr = createTarget(canvas.width, canvas.height, "rgba16f", "nearest");
     }
 
     function resize() {
@@ -394,7 +424,8 @@ void main() {
       if (w === canvas.width && h === canvas.height && owned.length) return;
       canvas.width = w;
       canvas.height = h;
-      allocate(Math.max(1, Math.round(w * LIGHT_SCALE)), Math.max(1, Math.round(h * LIGHT_SCALE)));
+      const scale = Math.min(LIGHT_SCALE, MAX_LIGHT_WIDTH / w);
+      allocate(Math.max(1, Math.round(w * scale)), Math.max(1, Math.round(h * scale)));
     }
 
     const brush = { mode: "paint" as Mode, color: "#ffd9a0", brightness: 2, size: 24 };
@@ -416,7 +447,7 @@ void main() {
       pass(paintProg, paint, {
         uFrom: [from[0] * paint.w, from[1] * paint.h],
         uTo: [to[0] * paint.w, to[1] * paint.h],
-        uRadius: radius * scale,
+        uRadius: Math.max(radius * scale, 1),
         uColor: color,
       });
     }
@@ -492,7 +523,7 @@ void main() {
       setMode(brush.mode);
       panel.append(bar, tools);
 
-      const row = (label: string, input: HTMLInputElement) => {
+      const row = (label: string, input: HTMLElement) => {
         const r = document.createElement("label");
         r.className = "st-row";
         const name = document.createElement("span");
@@ -530,6 +561,33 @@ void main() {
       };
       number("Brightness", 0.1, 100, 0.1, brush.brightness, (v) => (brush.brightness = v));
       number("Size (px)", 1, 500, 1, brush.size, (v) => (brush.size = v));
+
+      const choice = (label: string, values: number[], value: number, onChange: (v: number) => void) => {
+        const select = document.createElement("select");
+        for (const v of values) select.add(new Option(String(v), String(v), v === value, v === value));
+        select.addEventListener("change", () => onChange(+select.value));
+        row(label, select);
+      };
+      choice("Spacing", [1, 2, 4, 8], settings.spacing, (v) => {
+        settings.spacing = v;
+        reallocate();
+      });
+      choice("Rays", [4, 16, 64], settings.rays, (v) => {
+        settings.rays = v;
+        reallocate();
+      });
+      number("Interval", 0.25, 32, 0.25, settings.interval, (v) => {
+        if (v === settings.interval) return;
+        settings.interval = v;
+        reallocate();
+      });
+      number("Exposure", 0.1, 50, 0.1, settings.exposure, (v) => (settings.exposure = v));
+
+      const tonemap = document.createElement("input");
+      tonemap.type = "checkbox";
+      tonemap.checked = settings.tonemap;
+      tonemap.addEventListener("change", () => (settings.tonemap = tonemap.checked));
+      row("Tonemap", tonemap);
     }
 
     if (options.panel) buildPanel(options.panel);
@@ -554,6 +612,9 @@ void main() {
           uProbes0: probes0,
           uCascade: i,
           uCascadeCount: cascadeCount,
+          uSpacing0: settings.spacing,
+          uInterval0: settings.interval,
+          uRaysSide0: Math.sqrt(settings.rays),
         });
         cascades.swap();
       }
@@ -569,7 +630,15 @@ void main() {
       pass(sceneProg, scene, { uPaint: paint! });
       buildDistanceField();
       buildCascades();
-      pass(compositeProg, null, { uCascade0: cascades.read, uScene: scene, uSize: size, uProbes0: probes0, uExposure: EXPOSURE });
+      pass(compositeProg, hdr, {
+        uCascade0: cascades.read,
+        uScene: scene,
+        uSize: size,
+        uProbes0: probes0,
+        uSpacing0: settings.spacing,
+        uRaysSide0: Math.sqrt(settings.rays),
+      });
+      pass(tonemapProg, null, { uHdr: hdr, uExposure: settings.exposure, uTonemap: settings.tonemap ? 1 : 0 });
 
       raf = requestAnimationFrame(frame);
     }
