@@ -11,41 +11,42 @@ void main() {
   vUv = p;
   gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
 }`;
-    const SCENE_FS = `#version 300 es
-precision highp float;
-uniform sampler2D uPaint;
-out vec4 outColor;
-void main() {
-  outColor = texelFetch(uPaint, ivec2(gl_FragCoord.xy), 0);
-}`;
     const PAINT_FS = `#version 300 es
 precision highp float;
 uniform vec2 uFrom;
 uniform vec2 uTo;
 uniform float uRadius;
-uniform vec4 uColor;
-out vec4 outColor;
+uniform vec4 uEmission;
+uniform vec4 uAbsorb;
+layout(location = 0) out vec4 outEmission;
+layout(location = 1) out vec4 outAbsorb;
 void main() {
   vec2 p = gl_FragCoord.xy;
   vec2 ab = uTo - uFrom;
   float t = clamp(dot(p - uFrom, ab) / max(dot(ab, ab), 1e-6), 0.0, 1.0);
   if (distance(p, uFrom + ab * t) > uRadius) discard;
-  outColor = uColor;
+  outEmission = uEmission;
+  outAbsorb = uAbsorb;
 }`;
     const COPY_FS = `#version 300 es
 precision highp float;
 in vec2 vUv;
-uniform sampler2D uTex;
-out vec4 outColor;
+uniform sampler2D uEmission;
+uniform sampler2D uAbsorb;
+layout(location = 0) out vec4 outEmission;
+layout(location = 1) out vec4 outAbsorb;
 void main() {
-  outColor = texture(uTex, vUv);
+  outEmission = texture(uEmission, vUv);
+  outAbsorb = texture(uAbsorb, vUv);
 }`;
     const COMMON = `#version 300 es
 precision highp float;
 precision highp int;
 const int PACK = ${PACK};
 uniform vec2 uLocal;
-out vec4 outColor;
+layout(location = 0) out vec4 outColor;
+
+struct Seg { vec3 r; vec3 t; };
 
 int localX() { return int(uLocal.x + 0.5); }
 int localY() { return int(uLocal.y + 0.5); }
@@ -55,9 +56,10 @@ int colsAt(int n) { return (localX() + (1 << n) - 1) >> n; }
 ivec2 rayOffset(int n, int k) { return ivec2(1 << n, 2 * k - (1 << n)); }
 bool outside(ivec2 p) { return p.x >= localX() || p.y < 0 || p.y >= localY(); }
 
-vec4 fetchT(sampler2D t, int n, ivec2 p, int k) {
-  if (outside(p)) return vec4(0.0, 0.0, 0.0, 1.0);
-  return texelFetch(t, addr((p.y * colsAt(n) + (p.x >> n)) * ((1 << n) + 1) + k), 0);
+Seg fetchT(sampler2D rs, sampler2D ts, int n, ivec2 p, int k) {
+  if (outside(p)) return Seg(vec3(0.0), vec3(1.0));
+  ivec2 a = addr((p.y * colsAt(n) + (p.x >> n)) * ((1 << n) + 1) + k);
+  return Seg(texelFetch(rs, a, 0).rgb, texelFetch(ts, a, 0).rgb);
 }
 
 vec4 fetchR(sampler2D t, int n, ivec2 p, int c) {
@@ -65,8 +67,8 @@ vec4 fetchR(sampler2D t, int n, ivec2 p, int c) {
   return texelFetch(t, addr((p.y * colsAt(n) + (p.x >> n)) * (1 << n) + c), 0);
 }
 
-vec4 merge(vec4 near, vec4 far) {
-  return vec4(near.rgb + near.a * far.rgb, near.a * far.a);
+Seg merge(Seg near, Seg far) {
+  return Seg(near.r + near.t * far.r, near.t * far.t);
 }
 
 bool decode(int n, int dirs, out ivec2 p, out int xi, out int k) {
@@ -80,8 +82,17 @@ bool decode(int n, int dirs, out ivec2 p, out int xi, out int k) {
   return true;
 }
 `;
-    const TRACE_FS = COMMON + `
-uniform sampler2D uScene;
+    const SEG_OUT = `
+layout(location = 1) out vec4 outTransmit;
+
+void writeSeg(Seg s) {
+  outColor = vec4(s.r, 1.0);
+  outTransmit = vec4(s.t, 1.0);
+}
+`;
+    const TRACE_FS = COMMON + SEG_OUT + `
+uniform sampler2D uEmission;
+uniform sampler2D uAbsorb;
 uniform vec2 uSize;
 uniform vec2 uOrigin;
 uniform vec2 uAxisX;
@@ -92,8 +103,9 @@ vec2 toWorld(ivec2 p) {
   return uOrigin + float(p.x) * uAxisX + float(p.y) * uAxisY + 0.5;
 }
 
-vec4 trace(vec2 a, vec2 b, int maxCells) {
+Seg trace(vec2 a, vec2 b, int maxCells) {
   vec2 d = b - a;
+  float len = length(d);
   ivec2 cell = ivec2(floor(a));
   ivec2 last = ivec2(floor(b));
   ivec2 stepDir = ivec2(sign(d));
@@ -101,12 +113,22 @@ vec4 trace(vec2 a, vec2 b, int maxCells) {
   vec2 frac = a - floor(a);
   vec2 tMax = mix(frac, 1.0 - frac, step(0.0, d)) * inv;
   ivec2 size = ivec2(uSize);
+  Seg s = Seg(vec3(0.0), vec3(1.0));
+  float t = 0.0;
   for (int i = 0; i < maxCells; i++) {
-    if (cell == last) break;
-    if (all(greaterThanEqual(cell, ivec2(0))) && all(lessThan(cell, size))) {
-      vec4 s = texelFetch(uScene, cell, 0);
-      if (s.a > 0.0) return vec4(s.rgb, 0.0);
+    bool end = cell == last;
+    float next = end ? 1.0 : min(min(tMax.x, tMax.y), 1.0);
+    float l = (next - t) * len;
+    if (l > 0.0 && all(greaterThanEqual(cell, ivec2(0))) && all(lessThan(cell, size))) {
+      vec3 alpha = texelFetch(uAbsorb, cell, 0).rgb;
+      if (any(greaterThan(alpha, vec3(0.0)))) {
+        vec3 tc = mix(pow(max(1.0 - alpha, vec3(1e-6)), vec3(l)), vec3(0.0), step(0.999, alpha));
+        s.r += s.t * (1.0 - tc) * texelFetch(uEmission, cell, 0).rgb;
+        s.t *= tc;
+      }
     }
+    if (end) break;
+    t = next;
     if (abs(tMax.x - tMax.y) < 1e-5) {
       cell += stepDir;
       tMax += inv;
@@ -118,7 +140,7 @@ vec4 trace(vec2 a, vec2 b, int maxCells) {
       tMax.y += inv.y;
     }
   }
-  return vec4(0.0, 0.0, 0.0, 1.0);
+  return s;
 }
 
 void main() {
@@ -126,14 +148,19 @@ void main() {
   ivec2 p;
   int xi, k;
   if (!decode(n, (1 << n) + 1, p, xi, k)) {
-    outColor = vec4(0.0);
+    writeSeg(Seg(vec3(0.0), vec3(1.0)));
     return;
   }
-  outColor = trace(toWorld(p), toWorld(p + rayOffset(n, k)), (2 << n) + 2);
+  writeSeg(trace(toWorld(p), toWorld(p + rayOffset(n, k)), (2 << n) + 3));
 }`;
-    const EXTEND_FS = COMMON + `
-uniform sampler2D uLower;
+    const EXTEND_FS = COMMON + SEG_OUT + `
+uniform sampler2D uLowerR;
+uniform sampler2D uLowerT;
 uniform float uLevel;
+
+Seg lower(int n, ivec2 p, int k) {
+  return fetchT(uLowerR, uLowerT, n, p, k);
+}
 
 void main() {
   int m = int(uLevel + 0.5);
@@ -141,24 +168,26 @@ void main() {
   ivec2 p;
   int xi, k;
   if (!decode(m, (1 << m) + 1, p, xi, k)) {
-    outColor = vec4(0.0);
+    writeSeg(Seg(vec3(0.0), vec3(1.0)));
     return;
   }
   if (k % 2 == 0) {
     int h = k / 2;
-    outColor = merge(fetchT(uLower, n, p, h), fetchT(uLower, n, p + rayOffset(n, h), h));
+    writeSeg(merge(lower(n, p, h), lower(n, p + rayOffset(n, h), h)));
     return;
   }
   int hi = (k + 1) / 2;
   int lo = (k - 1) / 2;
-  vec4 a = merge(fetchT(uLower, n, p, hi), fetchT(uLower, n, p + rayOffset(n, hi), lo));
-  vec4 b = merge(fetchT(uLower, n, p, lo), fetchT(uLower, n, p + rayOffset(n, lo), hi));
-  outColor = 0.5 * (a + b);
+  Seg a = merge(lower(n, p, hi), lower(n, p + rayOffset(n, hi), lo));
+  Seg b = merge(lower(n, p, lo), lower(n, p + rayOffset(n, lo), hi));
+  writeSeg(Seg(0.5 * (a.r + b.r), 0.5 * (a.t + b.t)));
 }`;
     const GATHER_FS = COMMON + `
 uniform sampler2D uUpper;
-uniform sampler2D uT;
-uniform sampler2D uTUp;
+uniform sampler2D uTR;
+uniform sampler2D uTT;
+uniform sampler2D uTUpR;
+uniform sampler2D uTUpT;
 uniform float uLevel;
 uniform float uHasUpper;
 
@@ -186,15 +215,15 @@ void main() {
   vec3 hi;
   vec3 lo;
   if (xi % 2 == 1) {
-    vec4 tHi = fetchT(uT, n, p, c + 1);
-    vec4 tLo = fetchT(uT, n, p, c);
-    hi = aHi * tHi.rgb + tHi.a * upper(n, p + rayOffset(n, c + 1), jHi);
-    lo = aLo * tLo.rgb + tLo.a * upper(n, p + rayOffset(n, c), jLo);
+    Seg tHi = fetchT(uTR, uTT, n, p, c + 1);
+    Seg tLo = fetchT(uTR, uTT, n, p, c);
+    hi = aHi * tHi.r + tHi.t * upper(n, p + rayOffset(n, c + 1), jHi);
+    lo = aLo * tLo.r + tLo.t * upper(n, p + rayOffset(n, c), jLo);
   } else {
-    vec4 tHi = fetchT(uTUp, n + 1, p, 2 * c + 2);
-    vec4 tLo = fetchT(uTUp, n + 1, p, 2 * c);
-    hi = 0.5 * (upper(n, p, jHi) + aHi * tHi.rgb + tHi.a * upper(n, p + rayOffset(n + 1, 2 * c + 2), jHi));
-    lo = 0.5 * (upper(n, p, jLo) + aLo * tLo.rgb + tLo.a * upper(n, p + rayOffset(n + 1, 2 * c), jLo));
+    Seg tHi = fetchT(uTUpR, uTUpT, n + 1, p, 2 * c + 2);
+    Seg tLo = fetchT(uTUpR, uTUpT, n + 1, p, 2 * c);
+    hi = 0.5 * (upper(n, p, jHi) + aHi * tHi.r + tHi.t * upper(n, p + rayOffset(n + 1, 2 * c + 2), jHi));
+    lo = 0.5 * (upper(n, p, jLo) + aLo * tLo.r + tLo.t * upper(n, p + rayOffset(n + 1, 2 * c), jLo));
   }
   outColor = vec4(hi + lo, 1.0);
 }`;
@@ -214,22 +243,26 @@ void main() {
     const FILTER_FS = `#version 300 es
 precision highp float;
 uniform sampler2D uFluence;
-uniform sampler2D uScene;
+uniform sampler2D uAbsorb;
 out vec4 outColor;
 
 const float TAU = 6.28318531;
 
+float opacity(ivec2 p) {
+  return dot(texelFetch(uAbsorb, p, 0).rgb, vec3(1.0 / 3.0));
+}
+
 void main() {
   ivec2 p = ivec2(gl_FragCoord.xy);
   ivec2 size = textureSize(uFluence, 0);
-  bool solid = texelFetch(uScene, p, 0).a > 0.0;
+  float here = opacity(p);
   vec3 sum = 4.0 * texelFetch(uFluence, p, 0).rgb;
   float weight = 4.0;
   ivec2 offsets[4] = ivec2[4](ivec2(1, 0), ivec2(-1, 0), ivec2(0, 1), ivec2(0, -1));
   for (int i = 0; i < 4; i++) {
     ivec2 q = p + offsets[i];
     if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, size))) continue;
-    if ((texelFetch(uScene, q, 0).a > 0.0) != solid) continue;
+    if (abs(opacity(q) - here) > 0.5) continue;
     sum += texelFetch(uFluence, q, 0).rgb;
     weight += 1.0;
   }
@@ -239,7 +272,8 @@ void main() {
 precision highp float;
 in vec2 vUv;
 uniform sampler2D uLight;
-uniform sampler2D uScene;
+uniform sampler2D uEmission;
+uniform sampler2D uAbsorb;
 out vec4 outColor;
 
 vec3 toSrgb(vec3 c) {
@@ -247,10 +281,11 @@ vec3 toSrgb(vec3 c) {
 }
 
 void main() {
-  vec4 s = texture(uScene, vUv);
-  vec3 c = clamp(s.a > 0.0 ? s.rgb : texture(uLight, vUv).rgb, 0.0, 1.0);
-  outColor = vec4(toSrgb(c), 1.0);
+  vec3 alpha = texture(uAbsorb, vUv).rgb;
+  vec3 c = mix(texture(uLight, vUv).rgb, texture(uEmission, vUv).rgb, alpha);
+  outColor = vec4(toSrgb(clamp(c, 0.0, 1.0)), 1.0);
 }`;
+    const OPAQUE = [1, 1, 1, 1];
     const BRUSH_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 4l-8.5 8.5"/><path d="M11 13c-2.2 0-4 1.6-4 4 0 1.4-1 2.4-3 3 4.5 1 9-.4 9-4.3 0-1.1-.8-2.1-2-2.7z"/></svg>`;
     const ERASER_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4l6 6-9 9H6l-3-3z"/><path d="M8.5 9.5l6 6"/><path d="M11 19h9"/></svg>`;
     function start(canvas, options = {}) {
@@ -261,8 +296,8 @@ void main() {
         if (!gl.getExtension("EXT_color_buffer_float"))
             throw new Error("EXT_color_buffer_float not available");
         const FORMATS = {
-            rgba8: [gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE],
             rgba16f: [gl.RGBA16F, gl.RGBA, gl.HALF_FLOAT],
+            r11f: [gl.R11F_G11F_B10F, gl.RGB, gl.HALF_FLOAT],
         };
         function compile(type, src) {
             const sh = gl.createShader(type);
@@ -290,16 +325,18 @@ void main() {
             return p.locs.get(name);
         }
         let owned = [];
-        function createTarget(w, h, format, filter = "linear") {
-            const t = makeTarget(w, h, format, filter);
+        function createTarget(w, h, format, filter = "linear", aux) {
+            const t = makeTarget(w, h, format, filter, aux);
             owned.push(t);
             return t;
         }
         function deleteTarget(t) {
             gl.deleteTexture(t.tex);
+            if (t.aux)
+                gl.deleteTexture(t.aux);
             gl.deleteFramebuffer(t.fbo);
         }
-        function makeTarget(w, h, format, filter) {
+        function makeTexture(w, h, format, filter) {
             const [internal, fmt, type] = FORMATS[format];
             const f = filter === "linear" ? gl.LINEAR : gl.NEAREST;
             const tex = gl.createTexture();
@@ -309,13 +346,22 @@ void main() {
             gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, f);
             gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
             gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+            return tex;
+        }
+        function makeTarget(w, h, format, filter, auxFormat) {
+            const tex = makeTexture(w, h, format, filter);
+            const aux = auxFormat ? makeTexture(w, h, auxFormat, filter) : undefined;
             const fbo = gl.createFramebuffer();
             gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
             gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+            if (aux) {
+                gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_2D, aux, 0);
+                gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
+            }
             if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE)
                 throw new Error(`${format} framebuffer incomplete`);
             gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-            return { tex, fbo, w, h };
+            return { tex, fbo, w, h, aux };
         }
         function createPingPong(w, h, format, filter = "linear") {
             const pp = {
@@ -330,6 +376,7 @@ void main() {
                 deleteTarget(t);
             owned = [];
         }
+        const auxOf = (t) => ({ tex: t.aux });
         const vao = gl.createVertexArray();
         gl.bindVertexArray(vao);
         function pass(p, target, uniforms = {}) {
@@ -357,7 +404,6 @@ void main() {
             }
             gl.drawArrays(gl.TRIANGLES, 0, 3);
         }
-        const sceneProg = program(SCENE_FS);
         const paintProg = program(PAINT_FS);
         const copyProg = program(COPY_FS);
         const traceProg = program(TRACE_FS);
@@ -367,7 +413,6 @@ void main() {
         const filterProg = program(FILTER_FS);
         const compositeProg = program(COMPOSITE_FS);
         let paint = null;
-        let scene;
         let fluence;
         let light;
         let rays = [];
@@ -379,16 +424,15 @@ void main() {
         function allocate(w, h) {
             freeTargets();
             const old = paint;
-            paint = makeTarget(w, h, "rgba16f", "nearest");
+            paint = makeTarget(w, h, "rgba16f", "nearest", "rgba16f");
             if (old) {
-                pass(copyProg, paint, { uTex: old });
+                pass(copyProg, paint, { uEmission: old, uAbsorb: auxOf(old) });
                 deleteTarget(old);
             }
             else {
                 stroke([0.3, 0.6], [0.3, 0.6], 14, lightColor());
                 stroke([0.5, 0.3], [0.5, 0.75], 4, [0, 0, 0, 1]);
             }
-            scene = createTarget(w, h, "rgba16f", "nearest");
             fluence = createPingPong(w, h, "rgba16f", "nearest");
             light = createTarget(w, h, "rgba16f", "linear");
             quadrants = [
@@ -409,7 +453,7 @@ void main() {
                     if (n < levelsFor(x))
                         gatherCount = Math.max(gatherCount, cols * 2 ** n * y);
                 }
-                rays.push(createTarget(PACK, rows(count), "rgba16f", "nearest"));
+                rays.push(createTarget(PACK, rows(count), "rgba16f", "nearest", "r11f"));
             }
             gather = createPingPong(PACK, rows(gatherCount), "rgba16f", "nearest");
         }
@@ -424,18 +468,15 @@ void main() {
             const scale = Math.min(1, MAX_LIGHT_SIZE / Math.max(w, h));
             allocate(Math.max(1, Math.round(w * scale)), Math.max(1, Math.round(h * scale)));
         }
-        const brush = { mode: "paint", color: "#ffd9a0", brightness: 2, size: 24 };
+        const brush = { mode: "paint", color: "#ffd9a0", brightness: 2, size: 24, opacity: 1, tint: "#000000" };
+        const linear = (hex, c) => Math.pow(((parseInt(hex.slice(1), 16) >> (16 - 8 * c)) & 255) / 255, 2.2);
         function lightColor() {
-            const hex = parseInt(brush.color.slice(1), 16);
-            const lin = (c) => Math.pow(c / 255, 2.2) * brush.brightness;
-            return [lin(hex >> 16), lin((hex >> 8) & 255), lin(hex & 255), 1];
+            return [0, 1, 2].map((c) => linear(brush.color, c) * brush.brightness).concat(1);
         }
-        function brushColor() {
-            if (brush.mode === "erase")
-                return [0, 0, 0, 0];
-            return lightColor();
+        function absorbColor() {
+            return [0, 1, 2].map((c) => brush.opacity * (1 - linear(brush.tint, c))).concat(1);
         }
-        function stroke(from, to, radius, color) {
+        function stroke(from, to, radius, emission, absorb = OPAQUE) {
             if (!paint)
                 return;
             const scale = paint.w / Math.max(1, canvas.clientWidth);
@@ -443,7 +484,8 @@ void main() {
                 uFrom: [from[0] * paint.w, from[1] * paint.h],
                 uTo: [to[0] * paint.w, to[1] * paint.h],
                 uRadius: Math.max(radius * scale, 1),
-                uColor: color,
+                uEmission: emission,
+                uAbsorb: absorb,
             });
         }
         const pending = [];
@@ -454,7 +496,14 @@ void main() {
             return [(e.clientX - r.left) / r.width, 1 - (e.clientY - r.top) / r.height];
         }
         function queue(from, to) {
-            pending.push({ from, to, radius: brush.size / 2, color: brushColor() });
+            const erase = brush.mode === "erase";
+            pending.push({
+                from,
+                to,
+                radius: brush.size / 2,
+                emission: erase ? [0, 0, 0, 0] : lightColor(),
+                absorb: erase ? [0, 0, 0, 0] : absorbColor(),
+            });
         }
         const onDown = (e) => {
             if (e.button !== 0 || last)
@@ -526,14 +575,17 @@ void main() {
                 r.append(name, input);
                 panel.append(r);
             };
-            const color = document.createElement("input");
-            color.type = "color";
-            color.value = brush.color;
-            color.addEventListener("input", () => {
-                brush.color = color.value;
-                setMode("paint");
-            });
-            row("Color", color);
+            const colorInput = (label, value, onInput) => {
+                const input = document.createElement("input");
+                input.type = "color";
+                input.value = value;
+                input.addEventListener("input", () => {
+                    onInput(input.value);
+                    setMode("paint");
+                });
+                row(label, input);
+            };
+            colorInput("Color", brush.color, (v) => (brush.color = v));
             const number = (label, min, max, step, value, onInput) => {
                 const input = document.createElement("input");
                 input.type = "number";
@@ -553,7 +605,9 @@ void main() {
                 });
                 row(label, input);
             };
-            number("Brightness", 0.1, 100, 0.1, brush.brightness, (v) => (brush.brightness = v));
+            number("Brightness", 0, 100, 0.1, brush.brightness, (v) => (brush.brightness = v));
+            number("Opacity", 0, 1, 0.01, brush.opacity, (v) => (brush.opacity = v));
+            colorInput("Tint", brush.tint, (v) => (brush.tint = v));
             number("Size (px)", 1, 500, 1, brush.size, (v) => (brush.size = v));
             const choice = (label, values, value, onChange) => {
                 const select = document.createElement("select");
@@ -571,18 +625,20 @@ void main() {
             const levels = levelsFor(q.local[0]);
             for (let n = 0; n <= levels; n++) {
                 if (n < settings.traced) {
-                    pass(traceProg, rays[n], { ...geometry, uScene: scene, uSize: [scene.w, scene.h], uLevel: n });
+                    pass(traceProg, rays[n], { ...geometry, uEmission: paint, uAbsorb: auxOf(paint), uSize: [paint.w, paint.h], uLevel: n });
                 }
                 else {
-                    pass(extendProg, rays[n], { uLocal: q.local, uLower: rays[n - 1], uLevel: n });
+                    pass(extendProg, rays[n], { uLocal: q.local, uLowerR: rays[n - 1], uLowerT: auxOf(rays[n - 1]), uLevel: n });
                 }
             }
             for (let n = levels - 1; n >= 0; n--) {
                 pass(gatherProg, gather.write, {
                     uLocal: q.local,
                     uUpper: gather.read,
-                    uT: rays[n],
-                    uTUp: rays[n + 1],
+                    uTR: rays[n],
+                    uTT: auxOf(rays[n]),
+                    uTUpR: rays[n + 1],
+                    uTUpT: auxOf(rays[n + 1]),
                     uLevel: n,
                     uHasUpper: n < levels - 1 ? 1 : 0,
                 });
@@ -595,15 +651,14 @@ void main() {
         function frame() {
             resize();
             for (const s of pending.splice(0))
-                stroke(s.from, s.to, s.radius, s.color);
-            pass(sceneProg, scene, { uPaint: paint });
+                stroke(s.from, s.to, s.radius, s.emission, s.absorb);
             gl.bindFramebuffer(gl.FRAMEBUFFER, fluence.read.fbo);
             gl.clearColor(0, 0, 0, 0);
             gl.clear(gl.COLOR_BUFFER_BIT);
             for (const q of quadrants)
                 buildQuadrant(q);
-            pass(filterProg, light, { uFluence: fluence.read, uScene: scene });
-            pass(compositeProg, null, { uLight: light, uScene: scene });
+            pass(filterProg, light, { uFluence: fluence.read, uAbsorb: auxOf(paint) });
+            pass(compositeProg, null, { uLight: light, uEmission: paint, uAbsorb: auxOf(paint) });
             raf = requestAnimationFrame(frame);
         }
         raf = requestAnimationFrame(frame);
