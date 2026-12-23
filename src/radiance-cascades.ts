@@ -562,6 +562,7 @@ void main() {
       });    }
 
     if (options.panel) buildPanel(options.panel);
+    const timer = GpuTimer.createGL(gl, options.panel, "Light pass");
 
     function buildDistanceField() {
       pass(jfaSeedProg, jfa.write, { uScene: scene });
@@ -598,9 +599,11 @@ void main() {
       const size: [number, number] = [scene.w, scene.h];
 
       for (const s of pending.splice(0)) stroke(s.from, s.to, s.radius, s.color);
+      timer.begin();
       pass(sceneProg, scene, { uPaint: paint! });
       buildDistanceField();
       buildCascades();
+      timer.end();
       pass(compositeProg, null, {
         uCascade0: cascades.read,
         uScene: scene,
@@ -623,6 +626,7 @@ void main() {
       freeTargets();
       if (paint) deleteTarget(paint);
       paint = null;
+      timer.destroy();
       gl.getExtension("WEBGL_lose_context")?.loseContext();
     };
   }

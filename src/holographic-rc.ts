@@ -1,9 +1,9 @@
 namespace HolographicRC {
   const MAX_LIGHT_SIZE = 1000;
   const TRACED_LEVELS = 3;
-  const PACK = 2048;
+  export const PACK = 2048;
 
-  const FULLSCREEN_VS = `#version 300 es
+  export const FULLSCREEN_VS = `#version 300 es
 out vec2 vUv;
 void main() {
   vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
@@ -41,7 +41,7 @@ void main() {
   outAbsorb = texture(uAbsorb, vUv);
 }`;
 
-  const COMMON = `#version 300 es
+  export const COMMON = `#version 300 es
 precision highp float;
 precision highp int;
 const int PACK = ${PACK};
@@ -85,7 +85,7 @@ bool decode(int n, int dirs, out ivec2 p, out int xi, out int k) {
 }
 `;
 
-  const SEG_OUT = `
+  export const SEG_OUT = `
 layout(location = 1) out vec4 outTransmit;
 
 void writeSeg(Seg s) {
@@ -94,7 +94,7 @@ void writeSeg(Seg s) {
 }
 `;
 
-  const TRACE_FS = COMMON + SEG_OUT + `
+  export const TRACE_FS = COMMON + SEG_OUT + `
 uniform sampler2D uEmission;
 uniform sampler2D uAbsorb;
 uniform vec2 uSize;
@@ -158,7 +158,7 @@ void main() {
   writeSeg(trace(toWorld(p), toWorld(p + rayOffset(n, k)), (2 << n) + 3));
 }`;
 
-  const EXTEND_FS = COMMON + SEG_OUT + `
+  export const EXTEND_FS = COMMON + SEG_OUT + `
 uniform sampler2D uLowerR;
 uniform sampler2D uLowerT;
 uniform float uLevel;
@@ -188,7 +188,7 @@ void main() {
   writeSeg(Seg(0.5 * (a.r + b.r), 0.5 * (a.t + b.t)));
 }`;
 
-  const GATHER_FS = COMMON + `
+  export const GATHER_FS = COMMON + `
 uniform sampler2D uUpper;
 uniform sampler2D uTR;
 uniform sampler2D uTT;
@@ -197,13 +197,27 @@ uniform sampler2D uTUpT;
 uniform float uLevel;
 uniform float uHasUpper;
 
+const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
+
 float coneAngle(int n, int c) {
   float s = float(1 << n);
   return atan(float(2 * c + 2) - s, s) - atan(float(2 * c) - s, s);
 }
 
-vec3 upper(int n, ivec2 p, int c) {
-  return uHasUpper > 0.5 ? fetchR(uUpper, n + 1, p, c).rgb : vec3(0.0);
+float coneSlope(int n, int c) {
+  float s = float(1 << n);
+  return (float(2 * c + 1) - s) / s;
+}
+
+vec4 upper(int n, ivec2 p, int c) {
+  return uHasUpper > 0.5 ? fetchR(uUpper, n + 1, p, c) : vec4(0.0);
+}
+
+vec4 through(Seg s, float cone, float slope, vec4 far) {
+  float farLuma = dot(far.rgb, LUMA);
+  float direction = farLuma > 1e-6 ? clamp(far.a / farLuma, -1.0, 1.0) : 0.0;
+  vec3 c = cone * s.r + s.t * far.rgb;
+  return vec4(c, cone * dot(s.r, LUMA) * slope + direction * dot(s.t * far.rgb, LUMA));
 }
 
 void main() {
@@ -218,20 +232,22 @@ void main() {
   int jLo = 2 * c;
   float aHi = coneAngle(n + 1, jHi);
   float aLo = coneAngle(n + 1, jLo);
-  vec3 hi;
-  vec3 lo;
+  float sHi = coneSlope(n + 1, jHi);
+  float sLo = coneSlope(n + 1, jLo);
+  vec4 hi;
+  vec4 lo;
   if (xi % 2 == 1) {
     Seg tHi = fetchT(uTR, uTT, n, p, c + 1);
     Seg tLo = fetchT(uTR, uTT, n, p, c);
-    hi = aHi * tHi.r + tHi.t * upper(n, p + rayOffset(n, c + 1), jHi);
-    lo = aLo * tLo.r + tLo.t * upper(n, p + rayOffset(n, c), jLo);
+    hi = through(tHi, aHi, sHi, upper(n, p + rayOffset(n, c + 1), jHi));
+    lo = through(tLo, aLo, sLo, upper(n, p + rayOffset(n, c), jLo));
   } else {
     Seg tHi = fetchT(uTUpR, uTUpT, n + 1, p, 2 * c + 2);
     Seg tLo = fetchT(uTUpR, uTUpT, n + 1, p, 2 * c);
-    hi = 0.5 * (upper(n, p, jHi) + aHi * tHi.r + tHi.t * upper(n, p + rayOffset(n + 1, 2 * c + 2), jHi));
-    lo = 0.5 * (upper(n, p, jLo) + aLo * tLo.r + tLo.t * upper(n, p + rayOffset(n + 1, 2 * c), jLo));
+    hi = 0.5 * (upper(n, p, jHi) + through(tHi, aHi, sHi, upper(n, p + rayOffset(n + 1, 2 * c + 2), jHi)));
+    lo = 0.5 * (upper(n, p, jLo) + through(tLo, aLo, sLo, upper(n, p + rayOffset(n + 1, 2 * c), jLo)));
   }
-  outColor = vec4(hi + lo, 1.0);
+  outColor = hi + lo;
 }`;
 
   const ACCUMULATE_FS = COMMON + `
@@ -653,6 +669,7 @@ void main() {
     }
 
     if (options.panel) buildPanel(options.panel);
+    const timer = GpuTimer.createGL(gl, options.panel, "Light pass");
 
     function buildQuadrant(q: Quadrant) {
       const geometry = { uOrigin: q.origin, uAxisX: q.axisX, uAxisY: q.axisY, uLocal: q.local };
@@ -687,11 +704,13 @@ void main() {
       resize();
 
       for (const s of pending.splice(0)) stroke(s.from, s.to, s.radius, s.emission, s.absorb);
+      timer.begin();
       gl.bindFramebuffer(gl.FRAMEBUFFER, fluence.read.fbo);
       gl.clearColor(0, 0, 0, 0);
       gl.clear(gl.COLOR_BUFFER_BIT);
       for (const q of quadrants) buildQuadrant(q);
       pass(filterProg, light, { uFluence: fluence.read, uAbsorb: auxOf(paint!) });
+      timer.end();
       pass(compositeProg, null, { uLight: light, uEmission: paint!, uAbsorb: auxOf(paint!) });
 
       raf = requestAnimationFrame(frame);
@@ -707,6 +726,7 @@ void main() {
       freeTargets();
       if (paint) deleteTarget(paint);
       paint = null;
+      timer.destroy();
       gl.getExtension("WEBGL_lose_context")?.loseContext();
     };
   }

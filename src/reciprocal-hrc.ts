@@ -4,7 +4,7 @@ namespace ReciprocalHRC {
   const MAX_GROUPS = 65535;
   const MAX_STROKES = 256;
   const PARAM_STRIDE = 256;
-  const PARAM_INTS = 12;
+  const PARAM_INTS = 16;
   const MEDIUM_LENGTH = [0.95509, 1.3693];
   const USAGE = { COPY_SRC: 4, COPY_DST: 8, UNIFORM: 64, STORAGE: 128 };
 
@@ -13,6 +13,7 @@ struct Params {
   length: i32, blocks: i32, cols: i32, rows: i32,
   axis: i32, mirrored: i32, hasParent: i32, count: i32,
   width: i32, height: i32, parentBlocks: i32, lowerBlocks: i32,
+  frustum: i32, pad0: i32, pad1: i32, pad2: i32,
 };
 @group(0) @binding(0) var<uniform> params: Params;
 
@@ -96,21 +97,29 @@ fn unitRay(column: i32, rise: i32, start: i32) -> Ray {
 `;
 
   const MERGE_FN = /* wgsl */ `
-@group(0) @binding(6) var<storage, read> parents: array<u32>;
+@group(0) @binding(6) var<storage, read> parents: array<vec2u>;
 
-fn parentAt(block: i32, rise: i32, start: i32) -> vec3f {
+struct Light { c: vec3f, m: f32 };
+const DARK = Light(vec3f(0.0), 0.0);
+
+fn luminance(c: vec3f) -> f32 { return dot(c, vec3f(0.2126, 0.7152, 0.0722)); }
+
+fn packLight(l: Light) -> vec2u { return vec2u(pack9e5(l.c), bitcast<u32>(l.m)); }
+
+fn parentAt(block: i32, rise: i32, start: i32) -> Light {
   let p = 2 * params.length;
   if (params.hasParent == 0 || block < 1 || block >= params.parentBlocks || !inRows(start) || abs(rise) > p) {
-    return vec3f(0.0);
+    return DARK;
   }
-  return unpack9e5(parents[(block * (2 * p + 1) + rise + p) * params.rows + start]);
+  let w = parents[(block * (2 * p + 1) + rise + p) * params.rows + start];
+  return Light(unpack9e5(w.x), bitcast<f32>(w.y));
 }
 
-fn mergedLight(block: i32, rise: i32, row: i32) -> vec3f {
-  if (block < 1) { return vec3f(0.0); }
+fn mergedLight(block: i32, rise: i32, row: i32) -> Light {
+  if (block < 1) { return DARK; }
   let p = 2 * params.length;
   let second = (block & 1) == 1;
-  var light = vec3f(0.0);
+  var light = DARK;
   for (var side = -1; side <= 1; side++) {
     let parentRise = 2 * rise + side;
     if (abs(parentRise) > p) { continue; }
@@ -119,9 +128,14 @@ fn mergedLight(block: i32, rise: i32, row: i32) -> vec3f {
       let beforeRise = parentRise - rise;
       let start = row - beforeRise;
       let before = beforeRay(block - 1, beforeRise, start);
-      light += weight * (before.t * parentAt(block >> 1, parentRise, start) + coneWeight(p, parentRise) * before.r);
+      let parent = parentAt(block >> 1, parentRise, start);
+      let cone = coneWeight(p, parentRise);
+      light.c += weight * (before.t * parent.c + cone * before.r);
+      light.m += weight * (before.t * parent.m + cone * luminance(before.r) * f32(parentRise) / f32(p));
     } else {
-      light += weight * parentAt(block >> 1, parentRise, row);
+      let parent = parentAt(block >> 1, parentRise, row);
+      light.c += weight * parent.c;
+      light.m += weight * parent.m;
     }
   }
   return light;
@@ -197,7 +211,7 @@ fn main(@builtin(global_invocation_id) id: vec3u, @builtin(num_workgroups) group
 
   const MERGE_FS = COMMON + MERGE_FN + /* wgsl */ `
 @group(0) @binding(2) var<storage, read> rays: array<vec2u>;
-@group(0) @binding(7) var<storage, read_write> merged: array<u32>;
+@group(0) @binding(7) var<storage, read_write> merged: array<vec2u>;
 
 fn beforeRay(block: i32, rise: i32, start: i32) -> Ray {
   if (!touches(start, rise)) { return NOTHING; }
@@ -214,7 +228,7 @@ fn main(@builtin(global_invocation_id) id: vec3u, @builtin(num_workgroups) group
   let rest = i / params.rows;
   let index = rest % rises;
   let block = 1 + rest / rises;
-  merged[(block * rises + index) * params.rows + row] = pack9e5(mergedLight(block, index - length, row));
+  merged[(block * rises + index) * params.rows + row] = packLight(mergedLight(block, index - length, row));
 }`;
 
   const PIXELS_FS = COMMON + SCENE_READ + MERGE_FN + /* wgsl */ `
@@ -239,22 +253,25 @@ fn main(@builtin(global_invocation_id) id: vec3u, @builtin(num_workgroups) group
   let row = i % params.rows;
   if (halfPixel(column, row, 0).t <= 0.0) { return; }
   var value = vec3f(0.0);
+  var moment = 0.0;
   for (var rise = -1; rise <= 1; rise++) {
     let cone = coneWeight(1, rise);
     let left = mergedLight(column, rise, row);
     let start = row - rise;
-    var right = vec3f(0.0);
+    var right = DARK;
     if (inRows(start)) {
       let entry = halfPixel(column, start, rise);
-      right = entry.t * mergedLight(column, rise, start) + cone * entry.r;
+      let through = mergedLight(column, rise, start);
+      right = Light(entry.t * through.c + cone * entry.r, entry.t * through.m + cone * luminance(entry.r) * f32(rise));
     }
     let own = halfPixel(column, row, rise);
     let s = slab(own.t);
-    value += 0.5 * ((1.0 - s.x) * (left + right) + 2.0 * cone * s.y * own.r);
+    value += 0.5 * ((1.0 - s.x) * (left.c + right.c) + 2.0 * cone * s.y * own.r);
+    moment += 0.5 * (1.0 - s.x) * (left.m + right.m);
   }
   let c = select(column, params.cols - 1 - column, params.mirrored == 1);
   let world = select(row * params.width + c, c * params.width + row, params.axis == 1);
-  fluence[world] += vec4f(value, 0.0);
+  fluence[params.frustum * params.width * params.height + world] += vec4f(value, moment);
 }`;
 
   const PAINT_FS = /* wgsl */ `
@@ -355,8 +372,153 @@ fn fs(v: VOut) -> @location(0) vec4f {
   interface Params {
     length?: number; blocks?: number; cols?: number; rows?: number; axis?: number; mirrored?: number;
     hasParent?: number; count?: number; width?: number; height?: number; parentBlocks?: number; lowerBlocks?: number;
+    frustum?: number;
   }
-  const PARAM_ORDER: (keyof Params)[] = ["length", "blocks", "cols", "rows", "axis", "mirrored", "hasParent", "count", "width", "height", "parentBlocks", "lowerBlocks"];
+  const PARAM_ORDER: (keyof Params)[] = ["length", "blocks", "cols", "rows", "axis", "mirrored", "hasParent", "count", "width", "height", "parentBlocks", "lowerBlocks", "frustum"];
+
+  interface Pipes { scene: GPUComputePipeline; extend: GPUComputePipeline; merge: GPUComputePipeline; pixels: GPUComputePipeline; }
+  const pipeCache = new WeakMap<GPUDevice, Pipes>();
+
+  function pipesFor(device: GPUDevice): Pipes {
+    let pipes = pipeCache.get(device);
+    if (!pipes) {
+      const compute = (code: string) =>
+        device.createComputePipeline({ layout: "auto", compute: { module: device.createShaderModule({ code }), entryPoint: "main" } });
+      pipes = { scene: compute(SCENE_FS), extend: compute(EXTEND_FS), merge: compute(MERGE_FS), pixels: compute(PIXELS_FS) };
+      pipeCache.set(device, pipes);
+    }
+    return pipes;
+  }
+
+  function makeBuffer(device: GPUDevice, size: number, usage = USAGE.STORAGE | USAGE.COPY_DST | USAGE.COPY_SRC) {
+    return device.createBuffer({ size: Math.max(16, Math.ceil(size / 4) * 4), usage });
+  }
+
+  function bindGroup(device: GPUDevice, pipeline: GPUComputePipeline | GPURenderPipeline, entries: Record<number, Binding>) {
+    return device.createBindGroup({
+      layout: pipeline.getBindGroupLayout(0),
+      entries: Object.entries(entries).map(([binding, b]) => ({ binding: +binding, resource: "buffer" in b ? b : { buffer: b } })),
+    });
+  }
+
+  /** Dispatches enough workgroups of the shaders here (WORKGROUP threads, 2D past MAX_GROUPS) for count threads. */
+  export function dispatchCount(pass: GPUComputePassEncoder, count: number) {
+    const groups = Math.ceil(count / WORKGROUP);
+    const x = Math.min(groups, MAX_GROUPS);
+    pass.dispatchWorkgroups(x, Math.ceil(groups / x));
+  }
+
+  export interface Solver {
+    readonly fluence: GPUBuffer;
+    encode(pass: GPUComputePassEncoder): void;
+    destroy(): void;
+  }
+
+  /**
+   * The light solve for a w×h `paint` buffer (vec4f per pixel, row-major: rgb emission, a opacity).
+   * With `directional`, fluence holds one w×h block per frustum instead of their sum. Frustum f gathers
+   * the light travelling along axis f >> 1 (0 = x, 1 = y) towards increasing index, flipped when f & 1.
+   */
+  export function createSolver(device: GPUDevice, w: number, h: number, paint: GPUBuffer, directional = false): Solver {
+    const pipes = pipesFor(device);
+    const nextPow2 = (x: number) => 2 ** Math.ceil(Math.log2(Math.max(4, x)));
+    const blocksOf = (a: Axis, length: number) => Math.ceil(a.cols / length);
+    const owned: GPUBuffer[] = [];
+    const own = (size: number, usage?: number) => {
+      const b = makeBuffer(device, size, usage);
+      owned.push(b);
+      return b;
+    };
+    const dummy = own(16);
+
+    const axes: Axis[] = [
+      { axis: 0, cols: w, rows: h, top: nextPow2(w) },
+      { axis: 1, cols: h, rows: w, top: nextPow2(h) },
+    ];
+    const evenSizes = new Map<number, number>();
+    let oddSize = 16;
+    let mergedSize = 16;
+    for (const a of axes) {
+      for (let length = 2; length <= a.top / 2; length *= 2) {
+        const blocks = blocksOf(a, length);
+        const cells = (2 * length + 1) * (a.rows + 2 * length);
+        evenSizes.set(length, Math.max(evenSizes.get(length) ?? 16, Math.ceil(blocks / 2) * cells * 8));
+        oddSize = Math.max(oddSize, Math.floor(blocks / 2) * cells * 8);
+        mergedSize = Math.max(mergedSize, blocks * (2 * length + 1) * a.rows * 8);
+      }
+    }
+    const scene = own(4 * w * h * 8);
+    const fluence = own(w * h * 16 * (directional ? 4 : 1));
+    const even = new Map<number, GPUBuffer>();
+    for (const [length, size] of evenSizes) even.set(length, own(size));
+    const odd = [own(oddSize), own(oddSize)];
+    const merged = [own(mergedSize), own(mergedSize)];
+
+    const slots: Params[] = [];
+    const plans: { pipeline: GPUComputePipeline; slot: number; entries: Record<number, Binding>; count: number }[] = [];
+    const add = (pipeline: GPUComputePipeline, p: Params, entries: Record<number, Binding>) => {
+      if (!p.count || p.count <= 0) return;
+      plans.push({ pipeline, slot: slots.length, entries, count: p.count });
+      slots.push(p);
+    };
+
+    add(pipes.scene, { count: w * h, width: w, height: h }, { 9: paint, 10: scene });
+    for (let frustum = 0; frustum < 4; frustum++) {
+      const a = axes[frustum >> 1];
+      const base: Params = { cols: a.cols, rows: a.rows, axis: a.axis, mirrored: frustum & 1, width: w, height: h };
+      for (let length = 2, k = 1; length <= a.top / 2; length *= 2, k++) {
+        const blocks = blocksOf(a, length);
+        add(pipes.extend, { ...base, length, blocks, lowerBlocks: blocksOf(a, length / 2), count: blocks * (2 * length + 1) * (a.rows + 2 * length) }, {
+          1: scene,
+          2: length === 2 ? dummy : even.get(length / 2)!,
+          3: length === 2 ? dummy : odd[(k - 1) % 2],
+          4: even.get(length)!,
+          5: odd[k % 2],
+        });
+      }
+      let parent: GPUBuffer | null = null;
+      let m = 0;
+      for (let length = a.top / 2; length >= 2; length /= 2) {
+        const blocks = blocksOf(a, length);
+        add(
+          pipes.merge,
+          { ...base, length, blocks, hasParent: parent ? 1 : 0, parentBlocks: blocksOf(a, 2 * length), count: (blocks - 1) * (2 * length + 1) * a.rows },
+          { 2: even.get(length)!, 6: parent ?? dummy, 7: merged[m] },
+        );
+        parent = merged[m];
+        m ^= 1;
+      }
+      add(
+        pipes.pixels,
+        { ...base, length: 1, blocks: a.cols, hasParent: 1, parentBlocks: blocksOf(a, 2), count: a.cols * a.rows, frustum: directional ? frustum : 0 },
+        { 1: scene, 6: parent ?? dummy, 8: fluence },
+      );
+    }
+
+    const params = own(slots.length * PARAM_STRIDE, USAGE.UNIFORM | USAGE.COPY_DST);
+    const data = new Int32Array((slots.length * PARAM_STRIDE) / 4);
+    slots.forEach((p, i) => PARAM_ORDER.forEach((key, j) => (data[(i * PARAM_STRIDE) / 4 + j] = p[key] ?? 0)));
+    device.queue.writeBuffer(params, 0, data);
+    const dispatches: Dispatch[] = plans.map((plan) => ({
+      pipeline: plan.pipeline,
+      group: bindGroup(device, plan.pipeline, { ...plan.entries, 0: { buffer: params, offset: plan.slot * PARAM_STRIDE, size: PARAM_INTS * 4 } }),
+      count: plan.count,
+    }));
+
+    return {
+      fluence,
+      encode(pass) {
+        for (const d of dispatches) {
+          pass.setPipeline(d.pipeline);
+          pass.setBindGroup(0, d.group);
+          dispatchCount(pass, d.count);
+        }
+      },
+      destroy() {
+        for (const b of owned) b.destroy();
+      },
+    };
+  }
   const OPAQUE_LIGHT = 1;
   const BRUSH_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 4l-8.5 8.5"/><path d="M11 13c-2.2 0-4 1.6-4 4 0 1.4-1 2.4-3 3 4.5 1 9-.4 9-4.3 0-1.1-.8-2.1-2-2.7z"/></svg>`;
   const ERASER_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4l6 6-9 9H6l-3-3z"/><path d="M8.5 9.5l6 6"/><path d="M11 19h9"/></svg>`;
@@ -366,7 +528,7 @@ fn fs(v: VOut) -> @location(0) vec4f {
     if (!navigator.gpu) throw new Error("WebGPU not available");
     const adapter = await navigator.gpu.requestAdapter({ powerPreference: "high-performance" });
     if (!adapter) throw new Error("WebGPU adapter not available");
-    const device = await adapter.requestDevice();
+    const device = await adapter.requestDevice({ requiredFeatures: GpuTimer.features(adapter) });
     const context = canvas.getContext("webgpu") as GPUCanvasContext | null;
     if (!context) throw new Error("WebGPU canvas not available");
     const format = navigator.gpu.getPreferredCanvasFormat();
@@ -375,10 +537,6 @@ fn fs(v: VOut) -> @location(0) vec4f {
 
     const compute = (code: string) =>
       device.createComputePipeline({ layout: "auto", compute: { module: device.createShaderModule({ code }), entryPoint: "main" } });
-    const scenePipe = compute(SCENE_FS);
-    const extendPipe = compute(EXTEND_FS);
-    const mergePipe = compute(MERGE_FS);
-    const pixelsPipe = compute(PIXELS_FS);
     const paintPipe = compute(PAINT_FS);
     const resamplePipe = compute(RESAMPLE_FS);
     const compositeModule = device.createShaderModule({ code: COMPOSITE_FS });
@@ -389,35 +547,23 @@ fn fs(v: VOut) -> @location(0) vec4f {
       primitive: { topology: "triangle-list" },
     });
 
-    const buffer = (size: number, usage = USAGE.STORAGE | USAGE.COPY_DST | USAGE.COPY_SRC) =>
-      device.createBuffer({ size: Math.max(16, Math.ceil(size / 4) * 4), usage });
-    const group = (pipeline: GPUComputePipeline | GPURenderPipeline, entries: Record<number, Binding>) =>
-      device.createBindGroup({
-        layout: pipeline.getBindGroupLayout(0),
-        entries: Object.entries(entries).map(([binding, b]) => ({ binding: +binding, resource: "buffer" in b ? b : { buffer: b } })),
-      });
+    const buffer = (size: number, usage?: number) => makeBuffer(device, size, usage);
+    const group = (pipeline: GPUComputePipeline | GPURenderPipeline, entries: Record<number, Binding>) => bindGroup(device, pipeline, entries);
 
-    const dummy = buffer(16);
     const strokesBuffer = buffer(MAX_STROKES * 48);
     const brushBuffer = buffer(16, USAGE.UNIFORM | USAGE.COPY_DST);
     const viewBuffer = buffer(16, USAGE.UNIFORM | USAGE.COPY_DST);
     let paint: GPUBuffer | null = null;
     let paintGroup: GPUBindGroup | null = null;
     let compositeGroup: GPUBindGroup | null = null;
-    let fluence: GPUBuffer | null = null;
-    let owned: GPUBuffer[] = [];
-    let dispatches: Dispatch[] = [];
+    let solver: Solver | null = null;
     let W = 0;
     let H = 0;
     const settings = { resolution: MAX_LIGHT_SIZE };
     let reallocate = false;
 
-    const nextPow2 = (x: number) => 2 ** Math.ceil(Math.log2(Math.max(4, x)));
-    const blocksOf = (a: Axis, length: number) => Math.ceil(a.cols / length);
-
     function allocate(w: number, h: number) {
-      for (const b of owned) b.destroy();
-      owned = [];
+      solver?.destroy();
       const old = paint;
       const oldW = W;
       const oldH = H;
@@ -442,89 +588,9 @@ fn fs(v: VOut) -> @location(0) vec4f {
       }
       paintGroup = group(paintPipe, { 0: brushBuffer, 11: strokesBuffer, 12: paint });
 
-      const axes: Axis[] = [
-        { axis: 0, cols: w, rows: h, top: nextPow2(w) },
-        { axis: 1, cols: h, rows: w, top: nextPow2(h) },
-      ];
-      const evenSizes = new Map<number, number>();
-      let oddSize = 16;
-      let mergedSize = 16;
-      for (const a of axes) {
-        for (let length = 2; length <= a.top / 2; length *= 2) {
-          const blocks = blocksOf(a, length);
-          const cells = (2 * length + 1) * (a.rows + 2 * length);
-          evenSizes.set(length, Math.max(evenSizes.get(length) ?? 16, Math.ceil(blocks / 2) * cells * 8));
-          oddSize = Math.max(oddSize, Math.floor(blocks / 2) * cells * 8);
-          mergedSize = Math.max(mergedSize, blocks * (2 * length + 1) * a.rows * 4);
-        }
-      }
-      const own = (b: GPUBuffer) => (owned.push(b), b);
-      const scene = own(buffer(4 * w * h * 8));
-      fluence = own(buffer(w * h * 16));
-      const even = new Map<number, GPUBuffer>();
-      for (const [length, size] of evenSizes) even.set(length, own(buffer(size)));
-      const odd = [own(buffer(oddSize)), own(buffer(oddSize))];
-      const merged = [own(buffer(mergedSize)), own(buffer(mergedSize))];
-
-      const slots: Params[] = [];
-      const plans: { pipeline: GPUComputePipeline; slot: number; entries: Record<number, Binding>; count: number }[] = [];
-      const add = (pipeline: GPUComputePipeline, p: Params, entries: Record<number, Binding>) => {
-        if (!p.count || p.count <= 0) return;
-        plans.push({ pipeline, slot: slots.length, entries, count: p.count });
-        slots.push(p);
-      };
-
-      add(scenePipe, { count: w * h, width: w, height: h }, { 9: paint, 10: scene });
-      for (let frustum = 0; frustum < 4; frustum++) {
-        const a = axes[frustum >> 1];
-        const base: Params = { cols: a.cols, rows: a.rows, axis: a.axis, mirrored: frustum & 1, width: w, height: h };
-        for (let length = 2, k = 1; length <= a.top / 2; length *= 2, k++) {
-          const blocks = blocksOf(a, length);
-          add(extendPipe, { ...base, length, blocks, lowerBlocks: blocksOf(a, length / 2), count: blocks * (2 * length + 1) * (a.rows + 2 * length) }, {
-            1: scene,
-            2: length === 2 ? dummy : even.get(length / 2)!,
-            3: length === 2 ? dummy : odd[(k - 1) % 2],
-            4: even.get(length)!,
-            5: odd[k % 2],
-          });
-        }
-        let parent: GPUBuffer | null = null;
-        let m = 0;
-        for (let length = a.top / 2; length >= 2; length /= 2) {
-          const blocks = blocksOf(a, length);
-          add(
-            mergePipe,
-            { ...base, length, blocks, hasParent: parent ? 1 : 0, parentBlocks: blocksOf(a, 2 * length), count: (blocks - 1) * (2 * length + 1) * a.rows },
-            { 2: even.get(length)!, 6: parent ?? dummy, 7: merged[m] },
-          );
-          parent = merged[m];
-          m ^= 1;
-        }
-        add(pixelsPipe, { ...base, length: 1, blocks: a.cols, hasParent: 1, parentBlocks: blocksOf(a, 2), count: a.cols * a.rows }, {
-          1: scene,
-          6: parent ?? dummy,
-          8: fluence,
-        });
-      }
-
-      const params = own(buffer(slots.length * PARAM_STRIDE, USAGE.UNIFORM | USAGE.COPY_DST));
-      const data = new Int32Array((slots.length * PARAM_STRIDE) / 4);
-      slots.forEach((p, i) => PARAM_ORDER.forEach((key, j) => (data[(i * PARAM_STRIDE) / 4 + j] = p[key] ?? 0)));
-      device.queue.writeBuffer(params, 0, data);
-      dispatches = plans.map((plan) => ({
-        pipeline: plan.pipeline,
-        group: group(plan.pipeline, { ...plan.entries, 0: { buffer: params, offset: plan.slot * PARAM_STRIDE, size: PARAM_INTS * 4 } }),
-        count: plan.count,
-      }));
-
+      solver = createSolver(device, w, h, paint);
       device.queue.writeBuffer(viewBuffer, 0, new Int32Array([w, h, 0, 0]));
-      compositeGroup = group(compositePipe, { 0: viewBuffer, 1: fluence, 2: paint });
-    }
-
-    function dispatchCount(pass: GPUComputePassEncoder, count: number) {
-      const groups = Math.ceil(count / WORKGROUP);
-      const x = Math.min(groups, MAX_GROUPS);
-      pass.dispatchWorkgroups(x, Math.ceil(groups / x));
+      compositeGroup = group(compositePipe, { 0: viewBuffer, 1: solver.fluence, 2: paint });
     }
 
     function resize() {
@@ -664,6 +730,7 @@ fn fs(v: VOut) -> @location(0) vec4f {
     }
 
     if (options.panel) buildPanel(options.panel);
+    const timer = GpuTimer.create(device, options.panel, "Light pass");
 
     const strokeData = new Float32Array(MAX_STROKES * 12);
 
@@ -686,15 +753,12 @@ fn fs(v: VOut) -> @location(0) vec4f {
     function frame() {
       resize();
       const encoder = device.createCommandEncoder();
-      encoder.clearBuffer(fluence!);
-      const pass = encoder.beginComputePass();
+      encoder.clearBuffer(solver!.fluence);
+      const pass = encoder.beginComputePass({ timestampWrites: timer.timestampWrites });
       applyStrokes(pass);
-      for (const d of dispatches) {
-        pass.setPipeline(d.pipeline);
-        pass.setBindGroup(0, d.group);
-        dispatchCount(pass, d.count);
-      }
+      solver!.encode(pass);
       pass.end();
+      timer.resolve(encoder);
       const render = encoder.beginRenderPass({
         colorAttachments: [{ view: context!.getCurrentTexture().createView(), loadOp: "clear", storeOp: "store", clearValue: { r: 0, g: 0, b: 0, a: 1 } }],
       });
@@ -703,6 +767,7 @@ fn fs(v: VOut) -> @location(0) vec4f {
       render.draw(3);
       render.end();
       device.queue.submit([encoder.finish()]);
+      timer.submitted();
       raf = requestAnimationFrame(frame);
     }
     raf = requestAnimationFrame(frame);
@@ -713,8 +778,9 @@ fn fs(v: VOut) -> @location(0) vec4f {
       canvas.removeEventListener("pointermove", onMove);
       canvas.removeEventListener("pointerup", onUp);
       canvas.removeEventListener("pointercancel", onUp);
-      for (const b of owned) b.destroy();
+      solver?.destroy();
       paint?.destroy();
+      timer.destroy();
       device.destroy();
     };
   }

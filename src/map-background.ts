@@ -3,9 +3,13 @@ const BACKGROUND_SPAN_KM = 11;
 const BACKGROUND_DIM_COLOR: [number, number, number, number] = [20, 20, 22, 255];
 const BACKGROUND_DIM_AMOUNT = 0.65;
 const BACKGROUND_STARS_DIM_AMOUNT = 0.55;
+const BACKGROUND_SCENE_DIM_AMOUNT = 0;
+const BACKGROUND_SCENE_ZOOM = 0.8;
+const BACKGROUND_SCENE_SCRIPTS = ["gpu-timer.js", "holographic-rc.js", "reciprocal-hrc.js", "hrc-scene.js"];
 const BACKGROUND_STORAGE_KEY = "siteBackground";
 const BACKGROUND_MAP_SCRIPTS = ["nyc-subway.js", "nyc-bus.js", "subway-map.js", "map-trains.js", "map-buses.js", "map-flights.js", "map-renderer.js", "map-time.js"];
 const BACKGROUND_STAR_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5l1.9 4 4.4.5-3.3 3 .9 4.3L8 11.1l-3.9 2.2.9-4.3-3.3-3 4.4-.5z"/></svg>';
+const BACKGROUND_SCENE_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="6.5" r="3.5"/><path d="M6.5 12.5h3M7 14.5h2M8 1v.5M2.5 6.5H3M13 6.5h.5"/></svg>';
 const BACKGROUND_ICON ='<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="1.5"/><path d="M1.5 11l4-4 3 3 2-2 4 4"/><circle cx="10.5" cy="6" r="1"/></svg>';
 
 (() => {
@@ -19,7 +23,7 @@ const BACKGROUND_ICON ='<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5
       document.head.append(s);
     });
 
-  type Kind = "transit" | "stars";
+  type Kind = "transit" | "stars" | "scene";
   const loaded = new Map<string, Promise<void>>();
   const loadOnce = (name: string) => {
     let p = loaded.get(name);
@@ -32,18 +36,24 @@ const BACKGROUND_ICON ='<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5
   };
   const loseContext = (canvas: HTMLCanvasElement) => canvas.getContext("webgl2")?.getExtension("WEBGL_lose_context")?.loseContext();
 
-  const BACKGROUNDS: { kind: Kind; name: string; dim: number }[] = [
+  const BACKGROUNDS: { kind: Kind; name: string; dim: number; resetDim?: boolean }[] = [
     { kind: "transit", name: "New York Public Transit", dim: BACKGROUND_DIM_AMOUNT },
     { kind: "stars", name: "Star Trails", dim: BACKGROUND_STARS_DIM_AMOUNT },
+    { kind: "scene", name: "HRC Scene", dim: BACKGROUND_SCENE_DIM_AMOUNT, resetDim: true },
   ];
   const dimKey = `${BACKGROUND_STORAGE_KEY}Dim`;
+  const zoomKey = `${BACKGROUND_STORAGE_KEY}SceneZoom`;
+  let sceneZoom = BACKGROUND_SCENE_ZOOM;
 
-  let kind: Kind = "transit";
+  let kind: Kind = "scene";
   const dims = Object.fromEntries(BACKGROUNDS.map((b) => [b.kind, b.dim])) as Record<Kind, number>;
   try {
-    if (localStorage.getItem(BACKGROUND_STORAGE_KEY) === "stars") kind = "stars";
+    const savedKind = localStorage.getItem(BACKGROUND_STORAGE_KEY);
+    if (BACKGROUNDS.some((b) => b.kind === savedKind)) kind = savedKind as Kind;
     const saved = JSON.parse(localStorage.getItem(dimKey) ?? "null");
-    for (const b of BACKGROUNDS) if (saved && Number.isFinite(saved[b.kind])) dims[b.kind] = Math.min(Math.max(saved[b.kind], 0), 1);
+    for (const b of BACKGROUNDS) if (!b.resetDim && saved && Number.isFinite(saved[b.kind])) dims[b.kind] = Math.min(Math.max(saved[b.kind], 0), 1);
+    const savedZoom = Number(localStorage.getItem(zoomKey));
+    if (savedZoom > 0) sceneZoom = Math.min(Math.max(savedZoom, 0.5), 1.5);
   } catch {
   }
   const save = () => {
@@ -130,8 +140,33 @@ const BACKGROUND_ICON ='<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5
   }
 
   dropdown(panel, toggle, body);
+
+  function optionsDropdown(name: string, title: string, icon: string) {
+    const box = document.createElement("div");
+    box.className = "bg-options";
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "bg-toggle";
+    button.setAttribute("aria-controls", `bg-${name}-body`);
+    button.setAttribute("aria-expanded", "false");
+    button.innerHTML = icon;
+    const text = document.createElement("span");
+    text.id = `bg-${name}-title`;
+    text.textContent = title;
+    button.append(text);
+    const content = document.createElement("div");
+    content.className = "bg-options-body st-controls";
+    content.id = `bg-${name}-body`;
+    content.hidden = true;
+    content.setAttribute("role", "group");
+    content.setAttribute("aria-labelledby", text.id);
+    box.append(button, content);
+    return { box, body: content, setOpen: dropdown(box, button, content) };
+  }
   select.addEventListener("change", () => {
     kind = select.value as Kind;
+    const chosen = BACKGROUNDS.find((b) => b.kind === kind)!;
+    if (chosen.resetDim) dims[kind] = chosen.dim;
     save();
     show(kind);
   });
@@ -161,26 +196,7 @@ const BACKGROUND_ICON ='<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5
     try {
       if (next === "stars") {
         await loadOnce("star-trails.js");
-        const starBox = document.createElement("div");
-        starBox.className = "bg-stars";
-        const starToggle = document.createElement("button");
-        starToggle.type = "button";
-        starToggle.className = "bg-toggle";
-        starToggle.setAttribute("aria-controls", "bg-stars-body");
-        starToggle.setAttribute("aria-expanded", "false");
-        starToggle.innerHTML = BACKGROUND_STAR_ICON;
-        const starText = document.createElement("span");
-        starText.id = "bg-stars-title";
-        starText.textContent = "Star trails";
-        starToggle.append(starText);
-        const starBody = document.createElement("div");
-        starBody.className = "bg-stars-body st-controls";
-        starBody.id = "bg-stars-body";
-        starBody.hidden = true;
-        starBody.setAttribute("role", "group");
-        starBody.setAttribute("aria-labelledby", starText.id);
-        starBox.append(starToggle, starBody);
-        const setStarsOpen = dropdown(starBox, starToggle, starBody);
+        const { box: starBox, body: starBody, setOpen: setStarsOpen } = optionsDropdown("stars", "Star trails", BACKGROUND_STAR_ICON);
         const stars = await StarTrails.start(canvas, {
           interactive: false,
           panel: starBody,
@@ -195,6 +211,30 @@ const BACKGROUND_ICON ='<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5
           setDim: (amount) => stars.setDim({ color: BACKGROUND_DIM_COLOR, amount }),
         };
         credit.innerHTML = 'Stars: <a href="https://github.com/astronexus/HYG-Database">HYG database</a> (CC BY-SA 4.0)';
+      } else if (next === "scene") {
+        for (const name of BACKGROUND_SCENE_SCRIPTS) await loadOnce(name);
+        if (id !== showing) return;
+        const { box, body: sceneBody } = optionsDropdown("scene", "Scene", BACKGROUND_SCENE_ICON);
+        const scene = HrcScene.start(canvas, {
+          panel: sceneBody,
+          interactive: false,
+          cover: true,
+          zoom: sceneZoom,
+          onZoom: (z) => {
+            sceneZoom = z;
+            try {
+              localStorage.setItem(zoomKey, String(z));
+            } catch {
+            }
+          },
+          dim: { color: BACKGROUND_DIM_COLOR, amount: dims.scene },
+        });
+        controls.append(box);
+        extras.push(box);
+        running = {
+          stop: () => scene.stop(),
+          setDim: (amount) => scene.setDim({ color: BACKGROUND_DIM_COLOR, amount }),
+        };
       } else {
         for (const name of BACKGROUND_MAP_SCRIPTS) await loadOnce(name);
         const map = await SubwayMap.start(canvas, {
@@ -216,8 +256,10 @@ const BACKGROUND_ICON ='<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5
         extras.push(SubwayMap.addTimeControls(map, controls));
         credit.innerHTML = 'Map: MTA, <a href="https://www.openstreetmap.org/copyright">&copy; OpenStreetMap contributors</a>, flights <a href="https://adsb.lol">adsb.lol</a> (ODbL)';
       }
-      document.body.append(credit);
-      extras.push(credit);
+      if (credit.innerHTML) {
+        document.body.append(credit);
+        extras.push(credit);
+      }
     } catch (err) {
       console.warn("Background unavailable:", err);
       if (id === showing) canvas.remove();
