@@ -5,7 +5,7 @@ const BACKGROUND_DIM_COLOR = [20, 20, 22, 255];
 const BACKGROUND_DIM_AMOUNT = 0.65;
 const BACKGROUND_STARS_DIM_AMOUNT = 0.55;
 const BACKGROUND_SCENE_DIM_AMOUNT = 0;
-const BACKGROUND_SCENE_ZOOM = 0.8;
+const BACKGROUND_SCENE_ZOOM = 1;
 const BACKGROUND_SCENE_SCRIPTS = ["gpu-timer.js", "holographic-rc.js", "reciprocal-hrc.js", "hrc-scene.js"];
 const BACKGROUND_STORAGE_KEY = "siteBackground";
 const BACKGROUND_MAP_SCRIPTS = ["nyc-subway.js", "nyc-bus.js", "subway-map.js", "map-trains.js", "map-buses.js", "map-flights.js", "map-renderer.js", "map-time.js"];
@@ -52,7 +52,7 @@ const BACKGROUND_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.
                 dims[b.kind] = Math.min(Math.max(saved[b.kind], 0), 1);
         const savedZoom = Number(localStorage.getItem(zoomKey));
         if (savedZoom > 0)
-            sceneZoom = Math.min(Math.max(savedZoom, 0.5), 1.5);
+            sceneZoom = Math.min(Math.max(savedZoom, 0.25), 2);
     }
     catch {
     }

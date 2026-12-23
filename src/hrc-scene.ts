@@ -911,8 +911,8 @@ fn main(@builtin(global_invocation_id) id: vec3u, @builtin(num_workgroups) group
       if (options.cover) {
         const input = document.createElement("input");
         input.type = "range";
-        input.min = "0.5";
-        input.max = "1.5";
+        input.min = "0.25";
+        input.max = "2";
         input.step = "0.05";
         input.value = String(zoom);
         const output = document.createElement("output");
@@ -1153,7 +1153,8 @@ fn main(@builtin(global_invocation_id) id: vec3u, @builtin(num_workgroups) group
         }
         const fit = Math.min(w / W, h / H);
         const scale = options.cover ? Math.max(w / W, h / H) * zoom : fit >= 1 ? Math.floor(fit) : fit;
-        return { scale, offset: [Math.floor((w - W * scale) / 2), Math.floor((h - H * scale) / 2)] as Vec2 };
+        const centre = (size: number, image: number) => (options.cover ? (size - image * scale) / 2 : Math.floor((size - image * scale) / 2));
+        return { scale, offset: [centre(w, W), centre(h, H)] as Vec2 };
       }
 
       const waterTint = linearColor(WATER_TINT);
